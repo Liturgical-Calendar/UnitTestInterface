@@ -48,6 +48,7 @@ import {
 } from './wsProtocol.js';
 
 import { createPhaseRunner } from './wsRunner.js';
+import { createFailureBin, describeCard } from './failureBin.js';
 import { createWebSocketClient } from './wsClient.js';
 
 // `@liturgical-calendar/components-js` is deliberately NOT imported statically here. A static
@@ -77,7 +78,21 @@ const {
     APP_ENV,
     riteSelectLabel: riteSelectLabelText = 'Liturgical Rite',
     calendarSelectLabel: calendarSelectLabelText = 'Liturgical Calendar',
+    failureBinStrings = {},
 } = window.LitCalConfig;
+
+/** The bin's strings, translated in layout/footer.php; English only if a config predates them. */
+const binStrings = {
+    failed: '%d failed',
+    unreadable: 'A reply from the server could not be read',
+    noReply: 'No reply from the server',
+    unrecorded: '%d more failures were counted in this run but not recorded',
+    showInGrid: 'Show in grid',
+    empty: 'No failures.',
+    unknown: 'unknown',
+    progress: '%1$s / %2$s',
+    ...failureBinStrings
+};
 
 const thisYear = new Date().getFullYear();
 const twentyFiveYearsFromNow = thisYear + 25;
@@ -566,7 +581,7 @@ const calDataTestTemplate = ( idx, years ) => {
     let i = years.length - idx;
     let year = years[ i ];
     return `
-<div class="col-1${i === 0 || i % 10 === 0 ? ' offset-1' : ''}">
+<div class="col-1${i === 0 || i % 10 === 0 ? ' offset-1' : ''}" data-item-label="${year}">
     <p class="text-center mb-0 year-${year} fw-bold">${year}</p>
 </div>
 `;
@@ -633,7 +648,7 @@ const sourceDataCheckTemplate = ( item, idx ) => {
     // Equal-height label boxes — so a slug that needs two or three lines pushes every card on its
     // grid line down together instead of misaligning its own column — are `common.css`'s job, via
     // the flex rule on `.sourcedata-tests > div`. Nothing here needs a height.
-    return `<div class="col-1${idx === 0 || idx % 11 === 0 ? ' offset-1' : ''}">
+    return `<div class="col-1${idx === 0 || idx % 11 === 0 ? ' offset-1' : ''}" data-item-label="${escapedCaption}">
     <p class="text-center mt-1 mb-0 bg-secondary text-white"><span title="${escapedTooltip}" class="text-break d-inline-block w-75">${escapedCaption}</span>${( false === fromInventory && item.category !== 'universalcalendar' ) ? infoIcon : ''}</p>
 ${stepCardsHtml({
     steps: stepsForCheck( item ),
@@ -687,9 +702,166 @@ let failedUnitTests = 0;
 let currentRunToken = null;
 
 /**
- * Count a frame we could not attribute to a specific check.
+ * The run summary above the grid: progress bar, live feed and failure bin.
  *
- * The frame is unusable, but the *phase* is still known from `currentState`, so the failure
+ * Fed from the places that *count* a result, never from the painter, so the bin's count is the
+ * Failed total by construction and the bar's "done" is the two totals added up.
+ */
+const failureBin = ( () => {
+    const button = document.querySelector( '#failureBinButton' );
+    const list = document.querySelector( '#failureBinList' );
+    return button && list ? createFailureBin( { button, list, strings: binStrings } ) : null;
+} )();
+
+// A bottom sheet on a phone, a side panel from `md` up, so the bar stays in view either way.
+( () => {
+    const panel = document.querySelector( '#failureBinPanel' );
+    if ( !panel ) {
+        return;
+    }
+    const fromMd = window.matchMedia( '(min-width: 768px)' );
+    const place = () => {
+        panel.classList.toggle( 'offcanvas-end', fromMd.matches );
+        panel.classList.toggle( 'offcanvas-bottom', !fromMd.matches );
+    };
+    place();
+    fromMd.addEventListener( 'change', place );
+} )();
+
+/** The bin's phase key for `currentState`. Not {@link phaseForState}: that one is the stored format's. */
+const binPhaseForState = () => {
+    switch ( currentState ) {
+        case TestState.ExecutingValidations: return 'sourceData';
+        case TestState.ValidatingCalendarData: return 'calendarData';
+        case TestState.SpecificUnitTests: return 'unitTests';
+        default: return null;
+    }
+};
+
+const SECTION_PANEL = Object.freeze( {
+    sourceData: '#sourceDataTests',
+    calendarData: '#calendarDataTests',
+    unitTests: '#specificUnitTests'
+} );
+
+/**
+ * The heading of a phase's section, as `index.php` labels its accordion item.
+ * @param {?string} phase
+ * @returns {string}
+ */
+const sectionLabelFor = ( phase ) => {
+    const panel = null === phase ? null : document.querySelector( SECTION_PANEL[ phase ] );
+    return panel?.closest( '.accordion-item' )?.getAttribute( 'data-section-label' ) ?? '';
+};
+
+const FEED_LINES = 3;
+const ANNOUNCE_EVERY_MS = 5000;
+const numberFormat = new Intl.NumberFormat( locale );
+let lastAnnounced = 0;
+let announceTimer = null;
+
+/**
+ * Bring the bar up to date with the totals. Clamped to the card count: an unreadable frame is a
+ * failure with no card, so the totals can exceed the cards by the number of those.
+ * @returns {void}
+ */
+const renderProgress = () => {
+    const bar = document.querySelector( '#runProgress' );
+    if ( !bar ) {
+        return;
+    }
+    const total = Number( document.querySelector( '#total-tests-count' )?.textContent ) || 0;
+    const done = Math.min( successfulTests + failedTests, total );
+    const text = binStrings.progress.replace( '%1$s', numberFormat.format( done ) ).replace( '%2$s', numberFormat.format( total ) );
+    bar.setAttribute( 'aria-valuenow', String( done ) );
+    bar.setAttribute( 'aria-valuemax', String( total ) );
+    bar.querySelector( '.progress-bar' )?.style.setProperty( 'width', `${total ? ( 100 * done / total ) : 0}%` );
+    updateText( 'runProgressText', text );
+
+    // The bar changes on every frame; a screen reader hears it at most every few seconds, and
+    // always hears where it ended.
+    const announce = () => {
+        lastAnnounced = Date.now();
+        announceTimer = null;
+        updateText( 'runProgressAnnounce', document.querySelector( '#runProgressText' )?.textContent ?? '' );
+    };
+    if ( null !== announceTimer ) {
+        return;
+    }
+    const wait = lastAnnounced + ANNOUNCE_EVERY_MS - Date.now();
+    if ( wait <= 0 ) {
+        announce();
+    } else {
+        announceTimer = setTimeout( announce, wait );
+    }
+};
+
+/**
+ * Put one finished step at the top of the feed, dropping the oldest past {@link FEED_LINES}.
+ * @param {boolean} passed
+ * @param {{ item: string, step: string }} labels
+ * @returns {void}
+ */
+const pushFeedLine = ( passed, { item, step } ) => {
+    const feed = document.querySelector( '#runFeed' );
+    if ( !feed ) {
+        return;
+    }
+    const line = document.createElement( 'li' );
+    line.className = passed ? 'text-success' : 'text-danger';
+    line.textContent = `${[ item, step ].filter( Boolean ).join( ' · ' ) || binStrings.unknown} ${passed ? '✓' : '✗'}`;
+    feed.prepend( line );
+    while ( feed.children.length > FEED_LINES ) {
+        feed.lastElementChild.remove();
+    }
+};
+
+/**
+ * Report one counted result to the summary. Call it beside the counter it belongs to.
+ * @param {boolean} passed
+ * @param {import('./failureBin.js').FailureEntry} entry - For a pass only `item` and `step` are read.
+ * @returns {void}
+ */
+const noteResult = ( passed, entry ) => {
+    if ( !passed ) {
+        failureBin?.add( entry );
+    }
+    pushFeedLine( passed, entry );
+    renderProgress();
+};
+
+/**
+ * The labels of the card a step frame was painted on, or "unknown" when no card is registered.
+ * @param {object} responseData
+ * @returns {{ card: ?Element, section: string, item: string, step: string }}
+ */
+const labelsForFrame = ( responseData ) => {
+    // The runner registered the card under its container; the phase's panel is the same scope, so
+    // a selector suffix cannot resolve to a look-alike card in another section.
+    const phase = binPhaseForState();
+    const selector = phaseRunner.selectorFor( responseData.requestId, responseData.step );
+    const scope = ( null === phase ? null : document.querySelector( SECTION_PANEL[ phase ] ) ) ?? document;
+    const card = selector ? scope.querySelector( selector ) : null;
+    return card
+        ? { card, ...describeCard( card ) }
+        : { card: null, section: sectionLabelFor( phase ), item: binStrings.unknown, step: binStrings.unknown };
+};
+
+/** Empty the bin and feed and zero the bar, for a new run or a rebuilt scaffold. */
+const resetRunSummary = () => {
+    failureBin?.reset();
+    document.querySelector( '#runFeed' )?.replaceChildren();
+    clearTimeout( announceTimer );
+    announceTimer = null;
+    lastAnnounced = 0;
+    updateText( 'runProgressAnnounce', '' );
+    renderProgress();
+};
+
+/**
+ * Count one failure against the global total and the current phase's total.
+ *
+ * The *phase* is always known from `currentState`, even for a frame that is unusable, so the failure
  * is booked against both the global total and the current phase's total. Incrementing only
  * the global one would leave the header count and the per-phase counts disagreeing, which is
  * the same silent drift #43 flags for unmatched selectors.
@@ -701,7 +873,7 @@ let currentRunToken = null;
  *
  * @returns {void}
  */
-const countUnattributableFailure = () => {
+const countFailure = () => {
     updateText( 'failedCount', ++failedTests );
     switch ( currentState ) {
         case TestState.ExecutingValidations:
@@ -716,6 +888,21 @@ const countUnattributableFailure = () => {
             updateText( 'failedUnitTestsCount', ++failedUnitTests );
             break;
     }
+};
+
+/**
+ * Count a failure that has no card, and give it its bin entry: the phase it happened in and why.
+ *
+ * {@link countFailure} only does the arithmetic, so that an attributed failure can be counted with
+ * it and carry its own, carded entry instead — every counted failure gets exactly one entry.
+ *
+ * @param {string} [message] - Defaults to "A reply from the server could not be read".
+ * @returns {void}
+ */
+const countUnattributableFailure = ( message = binStrings.unreadable ) => {
+    countFailure();
+    const phase = binPhaseForState();
+    noteResult( false, { phase, section: sectionLabelFor( phase ), item: '', step: '', message, card: null } );
 };
 
 /**
@@ -773,12 +960,13 @@ const phaseRunner = createPhaseRunner( {
     onUnattributableFailure: () => countUnattributableFailure(),
     // One card the runner painted red for a request the server rejected outright (#70). Recorded
     // and counted exactly as an `error` step frame for that card would be: the global and phase
-    // totals through `countUnattributableFailure()` — same arithmetic, the difference being that
-    // this failure *is* attributed, to a card painted with the rejection text — plus, in the
-    // unit-test phase, the per-test accordion counter that only an attributed failure can reach.
+    // totals through `countFailure()`, with a bin entry naming the card painted with the rejection
+    // text — plus, in the unit-test phase, the per-test accordion counter that only an attributed
+    // failure can reach.
     onAttributedFailure: ( frame, selector, card ) => {
         resultCollector.record( phaseForState(), frame, selector );
-        countUnattributableFailure();
+        countFailure();
+        noteResult( false, { phase: binPhaseForState(), ...describeCard( card ), message: frame.text ?? '', card } );
         if ( currentState === TestState.SpecificUnitTests ) {
             refreshUnitTestFailedCount( card );
         }
@@ -1188,6 +1376,7 @@ const handleWebSocketMessage = ( e ) => {
             // `classes` string, which this migration removed as a wire-correlation mechanism.
             resultCollector.record( phaseForState(), responseData, phaseRunner.selectorFor( responseData.requestId, responseData.step ) ?? null );
             updateText('successfulCount', ++successfulTests);
+            noteResult( true, labelsForFrame( responseData ) );
             switch ( currentState ) {
                 case TestState.ExecutingValidations: {
                     updateText('successfulSourceDataTestsCount', ++successfulSourceDataTests);
@@ -1231,6 +1420,7 @@ const handleWebSocketMessage = ( e ) => {
             // legitimately return null, and that is recorded as `selector: null`.
             resultCollector.record( phaseForState(), responseData, phaseRunner.selectorFor( responseData.requestId, responseData.step ) ?? null );
             updateText('failedCount', ++failedTests);
+            noteResult( false, { phase: binPhaseForState(), ...labelsForFrame( responseData ), message: responseData.text ?? '' } );
             switch ( currentState ) {
                 case TestState.ExecutingValidations: {
                     updateText('failedSourceDataTestsCount', ++failedSourceDataTests);
@@ -1399,6 +1589,8 @@ const resetTestUI = () => {
     failedSourceDataTests = 0;
     failedCalendarDataTests = 0;
     failedUnitTests = 0;
+
+    resetRunSummary();
 }
 
 /**
@@ -1540,7 +1732,7 @@ const appendAccordionItem = ( obj ) => {
             <div class="col-1 ${idy === 0 || idy % 11 === 0 ? 'offset-1' : ''}">
                 <p class="text-center mb-0 fw-bold">${assertion.year}</p>
                 <p class="text-center mb-0 bg-secondary text-white currentSelectedCalendar"></p>
-                <div class="card text-white bg-info rounded-0 ${nameSlug} year-${assertion.year} ${TEST_RUN_STEP_CARD_CLASS.validates}">
+                <div class="card text-white bg-info rounded-0 ${nameSlug} year-${assertion.year} ${TEST_RUN_STEP_CARD_CLASS.validates}" data-step-label="${assertion.year}">
                     <div class="card-body">
                         <p class="card-text d-flex justify-content-between"><span><i class="fas fa-circle-question fa-fw" aria-hidden="true"></i> test valid</span><span role="button" data-bs-toggle="tooltip" data-bs-title="${escapeHtmlAttr(assertion.assertion + ' ' + dateStr)}"><i class="fas fa-circle-info" aria-hidden="true"></i></span></p>
                     </div>
@@ -1550,7 +1742,7 @@ const appendAccordionItem = ( obj ) => {
     } );
 
     document.querySelector('#specificUnitTestsAccordion').insertAdjacentHTML('beforeend', `
-        <div class="accordion-item" id="${nameSlug}">
+        <div class="accordion-item" id="${nameSlug}" data-section-label="${escapeHtmlAttr( sectionLabelFor( 'unitTests' ) )}" data-item-label="${escapeHtmlAttr( obj.name )}">
             <h2 class="row g-0 accordion-header" id="${nameSlug}Header">
                 <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#specificUnitTest-${nameSlug}" aria-expanded="false" aria-controls="specificUnitTest-${nameSlug}">
                     <div class="col-12 col-md-4 mb-2 mb-md-0">${obj.name.length > 50 ? '<small>' : ''}<i class="fas fa-flask-vial fa-fw me-2" aria-hidden="true"></i>${obj.name}<span role="button" data-bs-toggle="tooltip" data-bs-title="${escapeHtmlAttr(obj.description)}"><i class="fas fa-circle-info ms-2" aria-hidden="true"></i></span>${obj.name.length > 50 ? '</small>' : ''}</div>
@@ -1789,6 +1981,14 @@ const buildScaffolding = ( cfg ) => {
         if ( cfg.years.length > 0 ) {
             document.querySelectorAll('.yearMin').forEach(el => el.textContent = cfg.years[ 0 ]);
             document.querySelectorAll('.yearMax').forEach(el => el.textContent = cfg.years[ cfg.years.length - 1 ]);
+            // The section's label for the failure bin, with the same years as its heading.
+            const section = calendarDataTests.closest( '.accordion-item' );
+            const format = section?.getAttribute( 'data-section-label-format' );
+            if ( format ) {
+                section.setAttribute( 'data-section-label', format
+                    .replace( '%1$s', String( cfg.years[ 0 ] ) )
+                    .replace( '%2$s', String( cfg.years[ cfg.years.length - 1 ] ) ) );
+            }
         }
         for ( let i = cfg.years.length; i > 0; i-- ) {
             const idx = cfg.years.length - i;
@@ -1902,6 +2102,7 @@ const setupPage = () => {
     // only ever describe cards the scaffold can actually produce (#62).
     let totalTestsCount = document.querySelectorAll(`${checkCardSelector()},${testRunCardSelector()}`).length;
     updateText('total-tests-count', totalTestsCount);
+    renderProgress();
     let totalSourceDataTestsCount = document.querySelectorAll(checkCardSelector('.sourcedata-tests')).length;
     let totalCalendarDataTestsCount = document.querySelectorAll(checkCardSelector('.calendardata-tests')).length;
     let totalUnitTestsCount = document.querySelectorAll(testRunCardSelector('.specificunittests')).length;

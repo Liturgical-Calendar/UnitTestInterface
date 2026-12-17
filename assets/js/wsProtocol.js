@@ -381,7 +381,8 @@ export const stepCardsHtml = ( { steps, classesFor, icon, responseType = 'JSON',
             const text = spread
                 ? `<p class="card-text d-flex justify-content-between"><span>${body}</span></p>`
                 : `<p class="card-text">${body}</p>`;
-            return `<div class="card text-white bg-info rounded-0 ${classesFor( STEP_CARD_CLASS[ step ] )}">
+            // `data-step-label` names the step for the failure bin and the live feed (`describeCard()`).
+            return `<div class="card text-white bg-info rounded-0 ${classesFor( STEP_CARD_CLASS[ step ] )}" data-step-label="${step}">
     <div class="card-body">
         ${text}
     </div>

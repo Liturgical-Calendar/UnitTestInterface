@@ -64,6 +64,21 @@ if ($proxyEnabled) {
             API_PROXY_BASE: <?php echo json_encode($proxyBase); ?>,
             riteSelectLabel: <?php echo json_encode(_('Liturgical Rite')); ?>,
             calendarSelectLabel: <?php echo json_encode(_('Liturgical Calendar')); ?>,
+            // For assets/js/failureBin.js and the run summary in index.js. `%d` and `%1$s`/`%2$s` are
+            // filled in by the script.
+            failureBinStrings: <?php echo json_encode([
+                /* translators: %d: the number of failed steps */
+                'failed'     => _('%d failed'),
+                'unreadable' => _('A reply from the server could not be read'),
+                'noReply'    => _('No reply from the server'),
+                /* translators: %d: the number of failures counted in a saved run that have no stored details */
+                'unrecorded' => _('%d more failures were counted in this run but not recorded'),
+                'showInGrid' => _('Show in grid'),
+                'empty'      => _('No failures.'),
+                'unknown'    => _('unknown'),
+                /* translators: %1$s: steps finished so far; %2$s: steps in the whole run */
+                'progress'   => _('%1$s / %2$s'),
+            ]); ?>,
             isAuthenticated: <?php echo isset($isAuthenticated) ? ($isAuthenticated ? 'true' : 'false') : 'false'; ?>,
             oidcEnabled: <?php echo isset($oidcEnabled) ? ($oidcEnabled ? 'true' : 'false') : 'false'; ?>,
             oidcOrgScoped: <?php echo isset($oidcOrgScoped) ? ($oidcOrgScoped ? 'true' : 'false') : 'false'; ?>,

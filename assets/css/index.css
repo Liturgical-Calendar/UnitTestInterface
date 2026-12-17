@@ -7,3 +7,33 @@
 .specificunittests .card-body {
     padding: 0.5rem;
 }
+
+/* The live feed: newest line on top, older ones fading as they move down. */
+.run-feed li {
+    animation: run-feed-in 0.3s ease-out;
+}
+
+.run-feed li:nth-child(2) {
+    opacity: 0.6;
+}
+
+.run-feed li:nth-child(3) {
+    opacity: 0.3;
+}
+
+@keyframes run-feed-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .run-feed li {
+        animation: none;
+    }
+}
+
+/* Taller than Bootstrap's 30vh bottom sheet, so a long message has room. */
+.failure-bin-panel.offcanvas-bottom {
+    --bs-offcanvas-height: 60vh;
+}

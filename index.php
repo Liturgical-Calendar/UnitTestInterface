@@ -167,8 +167,34 @@ include_once('layout/head.php');
                     </div>
                 </div>
             </div>
+            <!-- The run at a glance: progress, the last few steps, and the bin every failure lands in.
+                 Fed from index.js where failures are counted, so the bin's count is #failedCount's. -->
+            <div id="runSummary" class="mb-3">
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <div id="runProgress" class="progress flex-grow-1" role="progressbar"
+                        aria-label="<?php echo htmlspecialchars(_('Test run progress'), ENT_QUOTES); ?>"
+                        aria-valuenow="0" aria-valuemin="0" aria-valuemax="0">
+                        <div class="progress-bar" style="width: 0%"></div>
+                    </div>
+                    <span id="runProgressText" class="text-nowrap small"><?php
+                        /* translators: %1$s: steps finished so far; %2$s: steps in the whole run */
+                        echo sprintf(_('%1$s / %2$s'), '0', '0');
+                    ?></span>
+                </div>
+                <!-- The bar's own attributes change on every frame; this is what a screen reader hears, and
+                     index.js writes it at most every few seconds so it is not flooded. -->
+                <span id="runProgressAnnounce" class="visually-hidden" aria-live="polite"></span>
+                <div class="d-flex flex-wrap align-items-start gap-3">
+                    <button id="failureBinButton" type="button" class="btn btn-secondary"
+                        data-bs-toggle="offcanvas" data-bs-target="#failureBinPanel" aria-controls="failureBinPanel"
+                    ><i class="fas fa-circle-xmark fa-fw" aria-hidden="true"></i> <span aria-live="polite"><?php
+                        echo sprintf(_('%d failed'), 0);
+                    ?></span></button>
+                    <ul id="runFeed" class="run-feed list-unstyled small mb-0" aria-hidden="true"></ul>
+                </div>
+            </div>
             <div class="accordion" id="testSuiteAccordion">
-                <div class="accordion-item">
+                <div class="accordion-item" data-section-label="<?php echo htmlspecialchars(_("VALIDATE SOURCE DATA"), ENT_QUOTES); ?>">
                     <h2 class="row g-0 accordion-header" id="sourceDataHeader">
                         <button class="accordion-button" type="button"
                             data-bs-toggle="collapse" data-bs-target="#sourceDataTests"
@@ -196,7 +222,11 @@ include_once('layout/head.php');
                         <div class="row g-0 sourcedata-tests"></div>
                     </div>
                 </div>
-                <div class="accordion-item">
+                <!-- The heading's years depend on the rite, so index.js fills this format in when it builds the scaffold. -->
+                <div class="accordion-item" data-section-label-format="<?php
+                    /* translators: %1$s: first year of the range; %2$s: last year of the range. Both are filled in by JavaScript and depend on the selected liturgical rite. */
+                    echo htmlspecialchars(_("VALIDATE CALENDAR DATA FOR YEARS FROM %1\$s UNTIL %2\$s"), ENT_QUOTES);
+                ?>">
                     <h2 class="row g-0 accordion-header" id="calendarDataHeader">
                         <button class="accordion-button collapsed" type="button"
                             data-bs-toggle="collapse" data-bs-target="#calendarDataTests"
@@ -233,7 +263,7 @@ include_once('layout/head.php');
                         <div class="row g-0 calendardata-tests m-2"></div>
                     </div>
                 </div>
-                <div class="accordion-item">
+                <div class="accordion-item" data-section-label="<?php echo htmlspecialchars(_("EXECUTE ACCURACY TESTS FOR SPECIFIC EVENTS"), ENT_QUOTES); ?>">
                     <h2 class="row g-0 accordion-header" id="specificUnitTestHeader">
                         <button class="accordion-button collapsed" type="button"
                             data-bs-toggle="collapse" data-bs-target="#specificUnitTests"
@@ -269,6 +299,16 @@ include_once('layout/head.php');
     </div><!-- end containerFluid -->
     </main>
     <!-- End of Main Content -->
+
+    <!-- The failure bin's list. Bottom sheet on a phone, side panel from md up (index.js swaps the
+         class on a matchMedia change), so the progress bar stays in view while it is open. -->
+    <div class="offcanvas offcanvas-bottom failure-bin-panel" tabindex="-1" id="failureBinPanel" aria-labelledby="failureBinPanelLabel">
+        <div class="offcanvas-header">
+            <h2 class="offcanvas-title h5" id="failureBinPanelLabel"><?php echo _('Failures'); ?></h2>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="<?php echo htmlspecialchars(_('Close'), ENT_QUOTES); ?>"></button>
+        </div>
+        <div class="offcanvas-body" id="failureBinList"></div>
+    </div>
 
 
     <div class="bg-light position-absolute top-0 left-0 text-center page-loader" style="width:100vw;height:100vh;opacity:.5;">
