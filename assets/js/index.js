@@ -49,7 +49,8 @@ import {
 } from './wsProtocol.js';
 
 import { createPhaseRunner } from './wsRunner.js';
-import { createFailureBin, describeCard } from './failureBin.js';
+import { describeCard } from './failureBin.js';
+import { createRunSummary, installShowInGrid } from './runSummary.js';
 import { createWebSocketClient } from './wsClient.js';
 
 // `@liturgical-calendar/components-js` is deliberately NOT imported statically here. A static
@@ -81,49 +82,6 @@ const {
     calendarSelectLabel: calendarSelectLabelText = 'Liturgical Calendar',
     failureBinStrings = {},
 } = window.LitCalConfig;
-
-/**
- * The bin's strings, translated in layout/footer.php; English only if a config predates them.
- * `failed` and `unrecorded` are plural forms keyed by CLDR category (see {@link pluralString}).
- */
-const binStrings = {
-    failed: { one: '%d failed', other: '%d failed' },
-    unreadable: 'A reply from the server could not be read',
-    noReply: 'No reply from the server',
-    unrecorded: {
-        one: '%d more failure was counted in this run but not recorded',
-        other: '%d more failures were counted in this run but not recorded'
-    },
-    showInGrid: 'Show in grid',
-    empty: 'No failures.',
-    unknown: 'unknown',
-    progress: '%1$s / %2$s',
-    announce: '%1$s, %2$s',
-    ...failureBinStrings
-};
-
-// The page's locale may come in POSIX form (`pt_BR`), which Intl refuses with a RangeError.
-const intlLocale = ( () => {
-    const tag = String( locale ).replace( /_/g, '-' );
-    try {
-        return Intl.getCanonicalLocales( tag )[ 0 ] ?? 'en';
-    } catch {
-        return 'en';
-    }
-} )();
-const numberFormat = new Intl.NumberFormat( intlLocale );
-const pluralRules = new Intl.PluralRules( intlLocale );
-
-/**
- * Fill `%d` in the form of `forms` that the locale uses for `n`.
- * @param {string|Object<string, string>} forms - CLDR category -> string, or one string for every count.
- * @param {number} n
- * @returns {string}
- */
-const pluralString = ( forms, n ) => {
-    const form = 'string' === typeof forms ? forms : ( forms[ pluralRules.select( n ) ] ?? forms.other ?? '' );
-    return form.replace( '%d', numberFormat.format( n ) );
-};
 
 const thisYear = new Date().getFullYear();
 const twentyFiveYearsFromNow = thisYear + 25;
@@ -730,131 +688,26 @@ let failedUnitTests = 0;
 
 let currentRunToken = null;
 
+const SECTION_PANEL = Object.freeze( {
+    sourceData: '#sourceDataTests',
+    calendarData: '#calendarDataTests',
+    unitTests: '#specificUnitTests'
+} );
+
 /**
- * The run summary above the grid: progress bar, live feed and failure bin.
- *
+ * The run summary above the grid: progress bar, live feed and failure bin (see runSummary.js).
  * Fed from the places that *count* a result, never from the painter, so the bin's count is the
  * Failed total by construction and the bar's "done" is the two totals added up.
  */
-const failureBin = ( () => {
-    const button = document.querySelector( '#failureBinButton' );
-    const list = document.querySelector( '#failureBinList' );
-    // The count is announced through the throttled #runProgressAnnounce, not from the button.
-    const countElement = document.querySelector( '#failureBinCount' );
-    const strings = {
-        ...binStrings,
-        failed: ( n ) => pluralString( binStrings.failed, n ),
-        unrecorded: ( n ) => pluralString( binStrings.unrecorded, n )
-    };
-    return button && list ? createFailureBin( { button, list, strings, countElement } ) : null;
-} )();
-
-// A bottom sheet on a phone, a side panel from `md` up, so the bar stays in view either way.
-( () => {
-    const panel = document.querySelector( '#failureBinPanel' );
-    if ( !panel ) {
-        return;
-    }
-    const fromMd = window.matchMedia( '(min-width: 768px)' );
-    const place = () => {
-        panel.classList.toggle( 'offcanvas-end', fromMd.matches );
-        panel.classList.toggle( 'offcanvas-bottom', !fromMd.matches );
-    };
-    place();
-    fromMd.addEventListener( 'change', place );
-} )();
-
-// "Show all checks" starts open from `md` up and closed on a phone. Not remembered between visits.
-( () => {
-    const allChecks = document.querySelector( '#allChecks' );
-    if ( !allChecks || !window.matchMedia( '(min-width: 768px)' ).matches ) {
-        return;
-    }
-    // Set the open state directly rather than through Collapse, so the page does not load animating.
-    allChecks.classList.add( 'show' );
-    document.querySelectorAll( '[data-bs-target="#allChecks"]' ).forEach( toggle => {
-        toggle.classList.remove( 'collapsed' );
-        toggle.setAttribute( 'aria-expanded', 'true' );
-    } );
-} )();
-
-/**
- * Resolves once `el` fires `eventName` itself (Bootstrap's collapse events bubble from nested
- * collapses), or after `ms` in case a transition already under way never fires it.
- */
-const whenOwnEvent = ( el, eventName, ms = 1000 ) => new Promise( resolve => {
-    const done = () => {
-        el.removeEventListener( eventName, onEvent );
-        clearTimeout( timer );
-        resolve();
-    };
-    const onEvent = ( e ) => {
-        if ( e.target === el ) {
-            done();
-        }
-    };
-    const timer = setTimeout( done, ms );
-    el.addEventListener( eventName, onEvent );
+const runSummary = createRunSummary( {
+    strings: failureBinStrings,
+    locale,
+    counts: () => ( { successful: successfulTests, failed: failedTests } ),
+    sectionPanels: SECTION_PANEL
 } );
+const { binStrings, sectionLabelFor, renderProgress, announceNow, noteResult } = runSummary;
 
-let highlightedCard = null;
-let highlightTimer = null;
-
-// "Show in grid" from the failure bin: open every closed collapse around the card (the grid, its
-// section, a unit test's own item), close the bin, and only then scroll, since both the
-// collapses' growth and the offcanvas returning focus to its button would move the page after it.
-document.addEventListener( 'failurebin:showcard', ( e ) => {
-    const card = e.detail?.card;
-    if ( !( card instanceof Element ) || !card.isConnected ) {
-        return;
-    }
-    const pending = [];
-    const panel = document.querySelector( '#failureBinPanel' );
-    const offcanvas = panel ? bootstrap.Offcanvas.getInstance( panel ) : null;
-    if ( offcanvas && panel.classList.contains( 'show' ) ) {
-        pending.push( whenOwnEvent( panel, 'hidden.bs.offcanvas' ) );
-        offcanvas.hide();
-    }
-    // A section mid-transition carries `collapsing` instead of `collapse` (Bootstrap 5.3), and
-    // `show()` on it is ignored, so it is let finish first and opened after, if it ended closed.
-    const closed = [];
-    for ( let el = card.parentElement; el; el = el.parentElement ) {
-        const settledClosed = el.classList.contains( 'collapse' ) && !el.classList.contains( 'show' );
-        if ( settledClosed || el.classList.contains( 'collapsing' ) ) {
-            closed.unshift( el );
-        }
-    }
-    const openSection = async ( el ) => {
-        if ( el.classList.contains( 'collapsing' ) ) {
-            await Promise.race( [ whenOwnEvent( el, 'shown.bs.collapse' ), whenOwnEvent( el, 'hidden.bs.collapse' ) ] );
-        }
-        if ( !el.classList.contains( 'show' ) ) {
-            const shown = whenOwnEvent( el, 'shown.bs.collapse' );
-            bootstrap.Collapse.getOrCreateInstance( el, { toggle: false } ).show();
-            await shown;
-        }
-    };
-    // Outermost first: an inner section can't open while the one around it is still closing.
-    pending.push( closed.reduce( ( chain, el ) => chain.then( () => openSection( el ) ), Promise.resolve() ) );
-    // Bootstrap gives focus back to the bin's button on `hidden.bs.offcanvas`, before this runs, so
-    // focusing the card here is what sticks.
-    Promise.all( pending ).then( () => {
-        card.scrollIntoView( { block: 'center' } );
-        if ( !card.hasAttribute( 'tabindex' ) ) {
-            card.setAttribute( 'tabindex', '-1' );
-            card.addEventListener( 'blur', () => card.removeAttribute( 'tabindex' ), { once: true } );
-        }
-        card.focus( { preventScroll: true } );
-        highlightedCard?.classList.remove( 'card-highlight' );
-        clearTimeout( highlightTimer );
-        highlightedCard = card;
-        card.classList.add( 'card-highlight' );
-        highlightTimer = setTimeout( () => {
-            card.classList.remove( 'card-highlight' );
-            highlightedCard = null;
-        }, 2000 );
-    } );
-} );
+installShowInGrid();
 
 /**
  * A failure frame the page made up for a card (a rejected request, a step the server never answered)
@@ -884,111 +737,6 @@ const binPhaseForState = () => {
     }
 };
 
-const SECTION_PANEL = Object.freeze( {
-    sourceData: '#sourceDataTests',
-    calendarData: '#calendarDataTests',
-    unitTests: '#specificUnitTests'
-} );
-
-/**
- * The heading of a phase's section, as `index.php` labels its accordion item.
- * @param {?string} phase
- * @returns {string}
- */
-const sectionLabelFor = ( phase ) => {
-    const panel = null === phase ? null : document.querySelector( SECTION_PANEL[ phase ] );
-    return panel?.closest( '.accordion-item' )?.getAttribute( 'data-section-label' ) ?? '';
-};
-
-const FEED_LINES = 3;
-const ANNOUNCE_EVERY_MS = 5000;
-let lastAnnounced = 0;
-let announceTimer = null;
-
-/**
- * Bring the bar up to date with the totals. Clamped to the card count: an unreadable frame is a
- * failure with no card, so the totals can exceed the cards by the number of those.
- * @param {{ complete?: boolean }} [options] - `complete` draws the bar full, for a saved run, which
- *   is finished whatever its stored counts add up to.
- * @returns {void}
- */
-const renderProgress = ( { complete = false } = {} ) => {
-    const bar = document.querySelector( '#runProgress' );
-    if ( !bar ) {
-        return;
-    }
-    const total = Number( document.querySelector( '#total-tests-count' )?.textContent ) || 0;
-    const done = complete ? total : Math.min( successfulTests + failedTests, total );
-    const text = binStrings.progress.replace( '%1$s', numberFormat.format( done ) ).replace( '%2$s', numberFormat.format( total ) );
-    bar.setAttribute( 'aria-valuenow', String( done ) );
-    bar.setAttribute( 'aria-valuemax', String( total ) );
-    bar.querySelector( '.progress-bar' )?.style.setProperty( 'width', `${total ? ( 100 * done / total ) : 0}%` );
-    updateText( 'runProgressText', text );
-};
-
-/**
- * Tell a screen reader the progress and the failed count now. Called at the end of a run and once
- * for a replay; during a run, through {@link scheduleAnnouncement}. Never for a scaffold rebuild,
- * which would announce "0 / N" on every page load and calendar change.
- * @returns {void}
- */
-const announceNow = () => {
-    clearTimeout( announceTimer );
-    announceTimer = null;
-    lastAnnounced = Date.now();
-    updateText( 'runProgressAnnounce', binStrings.announce
-        .replace( '%1$s', document.querySelector( '#runProgressText' )?.textContent ?? '' )
-        .replace( '%2$s', pluralString( binStrings.failed, failedTests ) ) );
-};
-
-/** During a run: the bar changes on every frame, a screen reader hears it at most every few seconds. */
-const scheduleAnnouncement = () => {
-    if ( null !== announceTimer ) {
-        return;
-    }
-    const wait = lastAnnounced + ANNOUNCE_EVERY_MS - Date.now();
-    if ( wait <= 0 ) {
-        announceNow();
-    } else {
-        announceTimer = setTimeout( announceNow, wait );
-    }
-};
-
-/**
- * Put one finished step at the top of the feed, dropping the oldest past {@link FEED_LINES}.
- * @param {boolean} passed
- * @param {{ item: string, step: string }} labels
- * @returns {void}
- */
-const pushFeedLine = ( passed, { item, step } ) => {
-    const feed = document.querySelector( '#runFeed' );
-    if ( !feed ) {
-        return;
-    }
-    const line = document.createElement( 'li' );
-    line.className = passed ? 'text-success' : 'text-danger';
-    line.textContent = `${[ item, step ].filter( Boolean ).join( ' · ' ) || binStrings.unknown} ${passed ? '✓' : '✗'}`;
-    feed.prepend( line );
-    while ( feed.children.length > FEED_LINES ) {
-        feed.lastElementChild.remove();
-    }
-};
-
-/**
- * Report one counted result to the summary. Call it beside the counter it belongs to.
- * @param {boolean} passed
- * @param {import('./failureBin.js').FailureEntry} entry - For a pass only `item` and `step` are read.
- * @returns {void}
- */
-const noteResult = ( passed, entry ) => {
-    if ( !passed ) {
-        failureBin?.add( entry );
-    }
-    pushFeedLine( passed, entry );
-    renderProgress();
-    scheduleAnnouncement();
-};
-
 /**
  * The labels of the card a step frame was painted on, or "unknown" when no card is registered.
  * @param {object} responseData
@@ -1015,17 +763,6 @@ const cardLabelsForFrame = ( responseData ) => {
     return card
         ? { card, ...describeCard( card ) }
         : { card: null, section: sectionLabelFor( phase ), item: binStrings.unknown, step: binStrings.unknown };
-};
-
-/** Empty the bin and feed and zero the bar, for a new run or a rebuilt scaffold. */
-const resetRunSummary = () => {
-    failureBin?.reset();
-    document.querySelector( '#runFeed' )?.replaceChildren();
-    clearTimeout( announceTimer );
-    announceTimer = null;
-    lastAnnounced = 0;
-    updateText( 'runProgressAnnounce', '' );
-    renderProgress();
 };
 
 /**
@@ -1782,7 +1519,7 @@ const resetTestUI = () => {
     failedCalendarDataTests = 0;
     failedUnitTests = 0;
 
-    resetRunSummary();
+    runSummary.reset();
 }
 
 /**
@@ -2704,7 +2441,7 @@ const replayCalendarsRun = async ( file ) => {
     const run = await fetchRunDetail( file );
     // Before anything is rebuilt: the scaffold below is not built through setupPage(), so nothing
     // else clears a live run's feed, and a replay that throws part-way must not keep its bin.
-    resetRunSummary();
+    runSummary.reset();
     // Before the module state below, and before any painting: the rite dispatch rebuilds the
     // calendar select's options, and doing that after the scaffold was painted would be a second
     // chance for a handler to rebuild it.
@@ -2768,7 +2505,11 @@ const replayCalendarsRun = async ( file ) => {
     updateText('totalSourceDataTestsTime', MsToTimeString( run.timings.sourceData ));
     updateText('totalCalendarDataTestsTime', MsToTimeString( run.timings.calendarData ));
     updateText('totalUnitTestsTime', MsToTimeString( run.timings.unitTests ));
-    fillBinFromStoredRun( run );
+    runSummary.fillFromStoredRun( [
+        [ 'sourceData', run.sourceDataResults ],
+        [ 'calendarData', run.calendarDataResults ],
+        [ 'unitTests', run.unitTestResults ]
+    ], run.counts?.failed, storedCard );
     // The module totals mirror #successfulCount / #failedCount, as they do in a live run, so the
     // announcement names the stored failed count. Live view zeroes them again (resetTestUI).
     successfulTests = run.counts.successful;
@@ -2776,37 +2517,6 @@ const replayCalendarsRun = async ( file ) => {
     renderProgress( { complete: true } );
     announceNow();
     initInfoTooltips();
-};
-
-/**
- * Fill the bin from a stored run: one entry per stored failure descriptor, then one for whatever
- * `counts.failed` counted beyond them (cardless and watchdog failures were never stored), so the
- * bin's count is the Failed badge's. The feed stays empty; nothing is running.
- * @param {object} run The stored run envelope, as returned by `fetchRunDetail()`.
- * @returns {void}
- */
-const fillBinFromStoredRun = ( run ) => {
-    if ( !failureBin ) {
-        return;
-    }
-    failureBin.reset();
-    const phases = [
-        [ 'sourceData', run.sourceDataResults ],
-        [ 'calendarData', run.calendarDataResults ],
-        [ 'unitTests', run.unitTestResults ]
-    ];
-    let recorded = 0;
-    phases.forEach( ( [ phase, descriptors ] ) => {
-        ( descriptors ?? [] ).filter( ( d ) => d.status !== 'success' ).forEach( ( d ) => {
-            recorded += 1;
-            const card = storedCard( phase, d.selector );
-            const labels = card
-                ? describeCard( card )
-                : { section: sectionLabelFor( phase ), item: binStrings.unknown, step: binStrings.unknown };
-            failureBin.add( { phase, ...labels, message: d.message ?? '', card } );
-        } );
-    } );
-    failureBin.addUnrecorded( ( Number( run.counts?.failed ) || 0 ) - recorded );
 };
 
 /**
