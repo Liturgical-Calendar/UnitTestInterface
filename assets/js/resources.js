@@ -588,6 +588,12 @@ const handleWebSocketMessage = ( e ) => {
         return;
     }
 
+    // A frame for a request the watchdog already gave up on: those steps are booked, so it is
+    // neither painted, counted nor recorded, whichever phase is current now (#106).
+    if ( phaseRunner.isLateFrame( responseData ) ) {
+        return;
+    }
+
     // A rejection is an *ending* for the request it names (#70). Handled here rather than left
     // to the `type` dispatch below, which had no branch for it: the frame fell through to the
     // unattributable `else`, booked one failure for a request whose scaffold rendered three

@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { dropStubRoutes, installReplyingWebSocketStub, sentFrames } from './websocket-stub';
+import { deliverLateFrame, dropStubRoutes, installReplyingWebSocketStub, sentFrames } from './websocket-stub';
 
 /**
  * The progress bar, live feed and failure bin on the Calendars page, fed by a live run.
@@ -298,4 +298,44 @@ test('a rejected unit-test request is saved under its test name, so a replay can
     for (const result of failed) {
         expect(names).toContain(result.test);
     }
+});
+
+test('a late reply to a step already given up on is neither counted nor listed again (#106)', async ({ page }) => {
+    await installReplyingWebSocketStub(page, { stopAfterStep: 'exists' });
+    await page.goto('/index.php');
+    await startRun(page);
+
+    const sourceCards = page.locator('#sourceDataTests .sourcedata-tests .card');
+    await expect.poll(async () => sourceCards.and(page.locator('.bg-success')).count(), { timeout: 20000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(200);
+    const request = (await sentFrames(page))
+        .map(raw => JSON.parse(raw) as Record<string, unknown>)
+        .find(message => message.action === 'validateSource' || message.action === 'executeValidation');
+    expect(request).toBeDefined();
+
+    await giveUpNow(page);
+    const failedAfterGiveUp = Number(await page.locator('#failedCount').textContent());
+    expect(failedAfterGiveUp).toBeGreaterThan(0);
+    expect(await binCount(page)).toBe(failedAfterGiveUp);
+
+    // The server recovers and answers the step the page already booked as "No reply from the server",
+    // by now in a later phase.
+    for (const type of ['error', 'success']) {
+        await deliverLateFrame(page, {
+            type,
+            text: 'late answer from a recovered server',
+            target: { id: 'late' },
+            step: 'parses',
+            status: 'error' === type ? 'fail' : 'pass',
+            runToken: request?.runToken,
+            runId: request?.runToken,
+            requestId: request?.requestId,
+        });
+    }
+    await page.waitForTimeout(300);
+
+    expect(Number(await page.locator('#failedCount').textContent())).toBe(failedAfterGiveUp);
+    expect(await binCount(page)).toBe(failedAfterGiveUp);
+    await page.locator('#failureBinButton').click();
+    await expect(page.locator('#failureBinPanel')).not.toContainText('late answer from a recovered server');
 });

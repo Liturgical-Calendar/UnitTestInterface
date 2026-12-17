@@ -64,6 +64,7 @@ import { paintCard, applyResultToDom } from './testResults.js';
  *   clearWatchdog: function(): void,
  *   noteTerminalFrame: function(object): boolean,
  *   handleProtocolError: function(object): boolean,
+ *   isLateFrame: function(object): boolean,
  *   paintResult: function(object): void,
  *   selectorFor: function(string, string): ?string,
  *   giveUpOnOutstandingRequests: function(): void,
@@ -89,6 +90,9 @@ export const createPhaseRunner = ( options ) => {
     /** requestId -> { [step]: selector }, so a stored run can record our own address, not the server's. */
     const selectors = new Map();
     let phaseOutstanding = new Set();
+    // Requests this run gave up on. Forgetting them in the registry stops a late frame painting a
+    // card; remembering them here is what stops the page counting and recording it (#106).
+    const abandonedRequests = new Set();
 
     const watchdog = createSilenceWatchdog( silenceTimeoutMs, () => giveUpOnOutstandingRequests() );
 
@@ -389,6 +393,28 @@ export const createPhaseRunner = ( options ) => {
     };
 
     /**
+     * Whether a frame answers a request this run has already given up on.
+     *
+     * The give-up booked every step of such a request it was still waiting for — as a red card with
+     * "No reply from the server" where the page paints one, as a count where it does not — and
+     * forgot the request, so a late frame can no longer find a card. Without this check the page
+     * still counted and recorded that frame, against whichever phase was current by then: one
+     * failure listed twice, the second time in the wrong section (#106). The caller drops a frame
+     * for which this returns true; it is a diagnostic, not a result.
+     *
+     * @param {object} responseData - A parsed inbound frame of the current run.
+     * @returns {boolean}
+     */
+    const isLateFrame = ( responseData ) => {
+        const { requestId } = responseData;
+        if ( 'string' !== typeof requestId || false === abandonedRequests.has( requestId ) ) {
+            return false;
+        }
+        console.warn( `Ignoring a frame for request ${requestId}, which was already given up on and booked.`, responseData );
+        return true;
+    };
+
+    /**
      * Give up on whatever the current phase is still waiting for, and move the run on.
      *
      * The two ways a request can be outstanding are counted differently, because they are different
@@ -463,6 +489,7 @@ export const createPhaseRunner = ( options ) => {
         abandoned.forEach( requestId => {
             registry.forget( requestId );
             selectors.delete( requestId );
+            abandonedRequests.add( requestId );
         } );
 
         phaseOutstanding.clear();
@@ -490,12 +517,13 @@ export const createPhaseRunner = ( options ) => {
     const endRun = () => {
         registry.reset();
         selectors.clear();
+        abandonedRequests.clear();
         phaseOutstanding = new Set();
     };
 
     return {
         beginPhase, outstandingCount: () => phaseOutstanding.size, advanceIfPhaseIsEmpty,
-        armWatchdog, restartWatchdog, clearWatchdog, noteTerminalFrame, handleProtocolError,
+        armWatchdog, restartWatchdog, clearWatchdog, noteTerminalFrame, handleProtocolError, isLateFrame,
         paintResult, selectorFor, giveUpOnOutstandingRequests, sendMessage, endRun
     };
 };
