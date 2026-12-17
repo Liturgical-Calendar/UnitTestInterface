@@ -64,6 +64,48 @@ if ($proxyEnabled) {
             API_PROXY_BASE: <?php echo json_encode($proxyBase); ?>,
             riteSelectLabel: <?php echo json_encode(_('Liturgical Rite')); ?>,
             calendarSelectLabel: <?php echo json_encode(_('Liturgical Calendar')); ?>,
+<?php
+// Only the script knows a count, so a plural string goes to it as one form per CLDR plural category
+// of this locale, each taken from ngettext() at a number in that category; index.js picks with
+// Intl.PluralRules. A singular/plural pair would not do: Polish, Croatian and Slovak have one, few
+// and many for whole numbers. ICU sorts 0-199 into categories, which reaches every integer one.
+$pluralForms = static function (callable $forN) use ($i18n): array {
+    $categories = new \MessageFormatter(
+        $i18n->locale,
+        '{n, plural, zero{zero} one{one} two{two} few{few} many{many} other{other}}'
+    );
+    $forms = [];
+    for ($n = 0; $n < 200; $n++) {
+        $category = $categories->format(['n' => $n]);
+        if (is_string($category) && !isset($forms[$category])) {
+            $forms[$category] = $forN($n);
+        }
+    }
+    // Polish keeps `other` for fractions; the script falls back to it for an unexpected category.
+    $forms['other'] ??= $forN(2);
+    return $forms;
+};
+?>
+            // For assets/js/failureBin.js and the run summary in index.js. `%d` and `%1$s`/`%2$s` are
+            // filled in by the script.
+            failureBinStrings: <?php echo json_encode([
+                /* translators: %d: the number of failed steps */
+                'failed'     => $pluralForms(fn (int $n): string => ngettext('%d failed', '%d failed', $n)),
+                'unreadable' => _('A reply from the server could not be read'),
+                'noReply'    => _('No reply from the server'),
+                'unrecorded' => $pluralForms(
+                    fn (int $n): string =>
+                        /* translators: %d: the number of failures counted in a saved run that have no stored details */
+                        ngettext('%d more failure was counted in this run but not recorded', '%d more failures were counted in this run but not recorded', $n)
+                ),
+                'showInGrid' => _('Show in grid'),
+                'empty'      => _('No failures.'),
+                'unknown'    => _('unknown'),
+                /* translators: %1$s: steps finished so far; %2$s: steps in the whole run */
+                'progress'   => _('%1$s / %2$s'),
+                /* translators: what a screen reader hears during a run. %1$s: the progress, e.g. "3,412 / 5,060"; %2$s: the failed count, e.g. "4 failed" */
+                'announce'   => _('%1$s, %2$s'),
+            ]); ?>,
             isAuthenticated: <?php echo isset($isAuthenticated) ? ($isAuthenticated ? 'true' : 'false') : 'false'; ?>,
             oidcEnabled: <?php echo isset($oidcEnabled) ? ($oidcEnabled ? 'true' : 'false') : 'false'; ?>,
             oidcOrgScoped: <?php echo isset($oidcOrgScoped) ? ($oidcOrgScoped ? 'true' : 'false') : 'false'; ?>,

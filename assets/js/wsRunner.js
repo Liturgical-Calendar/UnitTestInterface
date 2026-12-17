@@ -28,12 +28,17 @@ import { paintCard, applyResultToDom } from './testResults.js';
  * @param {object}   options
  * @param {function(object): string}   options.cardSlugFor      - check -> the card class fragment it was rendered with
  * @param {function(): void}           options.onAdvance        - the page's runTests(), called when the phase may move on
- * @param {function(): void}           options.onUnattributableFailure - count one failure that has no card
+ * @param {function(string=): void}   options.onUnattributableFailure - count one failure that has no card,
+ *   optionally with the reason (an abandoned step whose card is missing passes `noReplyText`)
  * @param {function(object, ?string, Element): void} options.onAttributedFailure - report one failure the
  *   runner has already painted onto a card, for a request the server rejected outright rather than
  *   answering step by step (#70). Called once per card painted, with a step-result-shaped frame
  *   (`type: 'error'`, plus the `step` it stands for), the selector that card was found by, and the
  *   card itself — everything a page needs to count it and record it as it would a real `error` frame.
+ * @param {function(Element, ?string): void} [options.onAbandonedCard] - report one card the runner has
+ *   painted red because the watchdog gave up on its step, with the selector it was found by. Without
+ *   it, abandoned steps are left unpainted and counted through `onUnattributableFailure` only.
+ * @param {string} [options.noReplyText='No reply from the server'] - the message an abandoned card is painted with.
  * @param {function(): boolean}        options.canAdvance       - false once the run is finished or stopped
  * @param {function(): ?WebSocket}     options.socket           - the live connection, read at send time
  * @param {function(): ?string}        options.runToken         - the current run token, or null outside a run
@@ -72,6 +77,8 @@ export const createPhaseRunner = ( options ) => {
         onAdvance,
         onUnattributableFailure,
         onAttributedFailure,
+        onAbandonedCard,
+        noReplyText = 'No reply from the server',
         canAdvance,
         socket,
         runToken,
@@ -425,8 +432,24 @@ export const createPhaseRunner = ( options ) => {
             );
         }
 
-        for ( let i = 0; i < unpaintedSteps; i++ ) {
-            onUnattributableFailure();
+        // A step the server never answered failed, so its card goes red beside the count that books
+        // it. A step whose card cannot be found is still counted once, without one.
+        if ( 'function' === typeof onAbandonedCard ) {
+            incomplete.forEach( requestId => {
+                registry.missingSteps( requestId ).forEach( step => {
+                    const card = registry.cardFor( requestId, step );
+                    if ( null === card ) {
+                        onUnattributableFailure( noReplyText );
+                        return;
+                    }
+                    paintCard( card, false, noReplyText );
+                    onAbandonedCard( card, selectorFor( requestId, step ) );
+                } );
+            } );
+        } else {
+            for ( let i = 0; i < unpaintedSteps; i++ ) {
+                onUnattributableFailure();
+            }
         }
 
         // Unbind the abandoned requests, so a frame that arrives after the give-up is a diagnostic
