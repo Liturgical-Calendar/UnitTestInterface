@@ -580,10 +580,9 @@ ${stepCardsHtml({
  * @return {string} The HTML template as a string.
  */
 const calDataTestTemplate = ( idx, years ) => {
-    let i = years.length - idx;
-    let year = years[ i ];
+    const year = years[ years.length - idx ];
     return `
-<div class="col-1${i === 0 || i % 10 === 0 ? ' offset-1' : ''}" data-item-label="${year}">
+<div data-item-label="${year}">
     <p class="text-center mb-0 year-${year} fw-bold">${year}</p>
 </div>
 `;
@@ -607,10 +606,9 @@ const calDataTestTemplate = ( idx, years ) => {
  * Replaying those stored runs is not optional, so both shapes must render.
  *
  * @param {object} item An inventory item (`{id, label, steps}`) or a `{validate, category, sourceFile}` URL/legacy check.
- * @param {number} idx The index of the source data check.
  * @return {string} The HTML template as a string.
  */
-const sourceDataCheckTemplate = ( item, idx ) => {
+const sourceDataCheckTemplate = ( item ) => {
     const fromInventory = undefined !== item.id;
 
     let categoryStr;
@@ -644,13 +642,13 @@ const sourceDataCheckTemplate = ( item, idx ) => {
     // `sourceTemplate()` renders these same slugs. A character count is only a proxy for pixel
     // width and cannot know glyph widths, which is how the previous 30-char budget for folder
     // checks failed on precisely one label: `ambrosian-proprium-de-tempore*` overflowed its
-    // `col-1` and wrapped, while the equally long `ambrosian-proprium-de-sanctis*` fit, because
+    // column and wrapped, while the equally long `ambrosian-proprium-de-sanctis*` fit, because
     // `m` is far wider than `i`. Widening or narrowing the budget only moves that boundary.
     //
     // Equal-height label boxes — so a slug that needs two or three lines pushes every card on its
-    // grid line down together instead of misaligning its own column — are `common.css`'s job, via
-    // the flex rule on `.sourcedata-tests > div`. Nothing here needs a height.
-    return `<div class="col-1${idx === 0 || idx % 11 === 0 ? ' offset-1' : ''}" data-item-label="${escapedCaption}">
+    // grid line down together instead of misaligning its own column — are `index.css`'s job, via
+    // the subgrid on `.check-grid > div`. Nothing here needs a height or a width.
+    return `<div data-item-label="${escapedCaption}">
     <p class="text-center mt-1 mb-0 bg-secondary text-white"><span title="${escapedTooltip}" class="text-break d-inline-block w-75">${escapedCaption}</span>${( false === fromInventory && item.category !== 'universalcalendar' ) ? infoIcon : ''}</p>
 ${stepCardsHtml({
     steps: stepsForCheck( item ),
@@ -731,6 +729,80 @@ const failureBin = ( () => {
     place();
     fromMd.addEventListener( 'change', place );
 } )();
+
+// "Show all checks" starts open from `md` up and closed on a phone. Not remembered between visits.
+( () => {
+    const allChecks = document.querySelector( '#allChecks' );
+    if ( !allChecks || !window.matchMedia( '(min-width: 768px)' ).matches ) {
+        return;
+    }
+    // Set the open state directly rather than through Collapse, so the page does not load animating.
+    allChecks.classList.add( 'show' );
+    document.querySelectorAll( '[data-bs-target="#allChecks"]' ).forEach( toggle => {
+        toggle.classList.remove( 'collapsed' );
+        toggle.setAttribute( 'aria-expanded', 'true' );
+    } );
+} )();
+
+/**
+ * Resolves once `el` fires `eventName` itself (Bootstrap's collapse events bubble from nested
+ * collapses), or after `ms` in case a transition already under way never fires it.
+ */
+const whenOwnEvent = ( el, eventName, ms = 1000 ) => new Promise( resolve => {
+    const done = () => {
+        el.removeEventListener( eventName, onEvent );
+        clearTimeout( timer );
+        resolve();
+    };
+    const onEvent = ( e ) => {
+        if ( e.target === el ) {
+            done();
+        }
+    };
+    const timer = setTimeout( done, ms );
+    el.addEventListener( eventName, onEvent );
+} );
+
+let highlightedCard = null;
+let highlightTimer = null;
+
+// "Show in grid" from the failure bin: open every closed collapse around the card (the grid, its
+// section, a unit test's own item), close the bin, and only then scroll, since both the
+// collapses' growth and the offcanvas returning focus to its button would move the page after it.
+document.addEventListener( 'failurebin:showcard', ( e ) => {
+    const card = e.detail?.card;
+    if ( !( card instanceof Element ) || !card.isConnected ) {
+        return;
+    }
+    const pending = [];
+    const panel = document.querySelector( '#failureBinPanel' );
+    const offcanvas = panel ? bootstrap.Offcanvas.getInstance( panel ) : null;
+    if ( offcanvas && panel.classList.contains( 'show' ) ) {
+        pending.push( whenOwnEvent( panel, 'hidden.bs.offcanvas' ) );
+        offcanvas.hide();
+    }
+    const closed = [];
+    for ( let el = card.parentElement; el; el = el.parentElement ) {
+        if ( el.classList.contains( 'collapse' ) && !el.classList.contains( 'show' ) ) {
+            closed.unshift( el );
+        }
+    }
+    closed.forEach( el => {
+        pending.push( whenOwnEvent( el, 'shown.bs.collapse' ) );
+        bootstrap.Collapse.getOrCreateInstance( el, { toggle: false } ).show();
+    } );
+    Promise.all( pending ).then( () => {
+        card.scrollIntoView( { block: 'center' } );
+        highlightedCard?.classList.remove( 'card-highlight' );
+        clearTimeout( highlightTimer );
+        highlightedCard = card;
+        card.classList.add( 'card-highlight' );
+        highlightTimer = setTimeout( () => {
+            card.classList.remove( 'card-highlight' );
+            highlightedCard = null;
+        }, 2000 );
+    } );
+} );
 
 /** The bin's phase key for `currentState`. Not {@link phaseForState}: that one is the stored format's. */
 const binPhaseForState = () => {
@@ -1744,7 +1816,7 @@ const fetchMetadataAndTests = () => {
 const appendAccordionItem = ( obj ) => {
     const nameSlug = slugify(obj.name);
     let unitTestStr = '';
-    obj.assertions.forEach( (assertion, idy) => {
+    obj.assertions.forEach( assertion => {
         let dateStr = '';
         const rawDate =
             (assertion.hasOwnProperty('expectedValue') && assertion.expectedValue != null)
@@ -1761,7 +1833,7 @@ const appendAccordionItem = ( obj ) => {
             }
         }
         unitTestStr += `
-            <div class="col-1 ${idy === 0 || idy % 11 === 0 ? 'offset-1' : ''}">
+            <div>
                 <p class="text-center mb-0 fw-bold">${assertion.year}</p>
                 <p class="text-center mb-0 bg-secondary text-white currentSelectedCalendar"></p>
                 <div class="card text-white bg-info rounded-0 ${nameSlug} year-${assertion.year} ${TEST_RUN_STEP_CARD_CLASS.validates}" data-step-label="${assertion.year}">
@@ -1788,7 +1860,7 @@ const appendAccordionItem = ( obj ) => {
                 </button>
             </h2>
             <div id="specificUnitTest-${nameSlug}" class="accordion-collapse collapse" aria-labelledby="${nameSlug}Header" data-bs-parent="#specificUnitTestsAccordion">
-                <div class="row g-0 specificunittests m-2">${unitTestStr}</div>
+                <div class="check-grid specificunittests m-2">${unitTestStr}</div>
             </div>
         </div>
     `);
@@ -2000,8 +2072,8 @@ const buildNonVASourceDataChecks = (calendarId, calendarCategory) => {
  */
 const buildScaffolding = ( cfg ) => {
     document.querySelectorAll('.sourcedata-tests').forEach(el => el.innerHTML = '');
-    cfg.sourceDataChecks.forEach( ( item, idx ) => {
-        document.querySelectorAll('.sourcedata-tests').forEach(el => el.insertAdjacentHTML('beforeend', sourceDataCheckTemplate( item, idx )));
+    cfg.sourceDataChecks.forEach( item => {
+        document.querySelectorAll('.sourcedata-tests').forEach(el => el.insertAdjacentHTML('beforeend', sourceDataCheckTemplate( item )));
     } );
 
     const calendarDataTests = document.querySelector('.calendardata-tests');

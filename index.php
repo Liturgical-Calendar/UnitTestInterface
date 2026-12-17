@@ -194,6 +194,11 @@ include_once('layout/head.php');
                     <ul id="runFeed" class="run-feed list-unstyled small mb-0" aria-hidden="true"></ul>
                 </div>
             </div>
+            <!-- Open from md up (index.js), closed on a phone, where the bin is where failures are read. -->
+            <button id="allChecksToggle" type="button" class="btn btn-outline-secondary btn-sm mb-2 collapsed"
+                data-bs-toggle="collapse" data-bs-target="#allChecks" aria-expanded="false" aria-controls="allChecks"
+            ><i class="fas fa-table-cells fa-fw" aria-hidden="true"></i> <?php echo _('Show all checks'); ?></button>
+            <div id="allChecks" class="collapse">
             <div class="accordion" id="testSuiteAccordion">
                 <div class="accordion-item" data-section-label="<?php echo htmlspecialchars(_("VALIDATE SOURCE DATA"), ENT_QUOTES); ?>">
                     <h2 class="row g-0 accordion-header" id="sourceDataHeader">
@@ -220,7 +225,7 @@ include_once('layout/head.php');
                         </button>
                     </h2>
                     <div id="sourceDataTests" class="accordion-collapse collapse show" aria-labelledby="sourceDataHeader" data-bs-parent="#testSuiteAccordion">
-                        <div class="row g-0 sourcedata-tests"></div>
+                        <div class="check-grid sourcedata-tests"></div>
                     </div>
                 </div>
                 <!-- The heading's years depend on the rite, so index.js fills this format in when it builds the scaffold. -->
@@ -261,7 +266,7 @@ include_once('layout/head.php');
                         </button>
                     </h2>
                     <div id="calendarDataTests" class="accordion-collapse collapse" aria-labelledby="calendarDataHeader" data-bs-parent="#testSuiteAccordion">
-                        <div class="row g-0 calendardata-tests m-2"></div>
+                        <div class="check-grid calendardata-tests m-2"></div>
                     </div>
                 </div>
                 <div class="accordion-item" data-section-label="<?php echo htmlspecialchars(_("EXECUTE ACCURACY TESTS FOR SPECIFIC EVENTS"), ENT_QUOTES); ?>">
@@ -296,6 +301,7 @@ include_once('layout/head.php');
                     </div><!-- specific unit test body -->
                 </div><!-- end accordion-item -->
             </div><!-- end accordion -->
+            </div><!-- end allChecks -->
         </div><!-- end testsContainer -->
     </div><!-- end containerFluid -->
     </main>

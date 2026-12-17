@@ -1,3 +1,31 @@
+/*
+ * Every check on the page, one column per item: its label, then its step cards. Each column spans
+ * five rows of the container (a label and up to four steps, or a year, a calendar and three steps)
+ * and lays its children on those rows as a subgrid, so labels and steps of one grid line share rows:
+ * the tallest label sets the row for the whole line, and an item with three steps beside one with
+ * four starts its cards level instead of being stretched to match. Unused rows have no height.
+ * Widths follow the viewport rather than Bootstrap's twelve columns, so a phone gets a few readable
+ * columns instead of twelve slivers.
+ */
+.check-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+}
+
+.check-grid > div {
+    display: grid;
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+}
+
+/* "Show in grid" from the failure bin: where the card is, for a moment. */
+.card-highlight {
+    position: relative;
+    z-index: 1;
+    outline: 3px solid var(--bs-warning);
+    outline-offset: -3px;
+}
+
 .calendardata-tests,
 .specificunittests {
     font-size: 0.6rem;
