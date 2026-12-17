@@ -458,7 +458,9 @@ test('a frame arriving after its phase was given up on paints nothing (#64)', as
 });
 
 test('a late reply to a request already given up on moves no counter (#106)', async ({ page }) => {
-    await installReplyingWebSocketStub(page, { stopAfterStep: 'exists' });
+    // Only the API-path phase is answered: the give-up starts the source phase, and its replies
+    // would otherwise move the Successful total after the snapshot below.
+    await installReplyingWebSocketStub(page, { stopAfterStep: 'exists', answerOnly: ['executeValidation'] });
     await page.goto('/resources.php');
 
     const startBtn = page.locator('#startTestRunnerBtn');
