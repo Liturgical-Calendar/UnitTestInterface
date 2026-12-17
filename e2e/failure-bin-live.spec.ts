@@ -175,3 +175,42 @@ test('the bin count is not a live region; the throttled announcement carries it 
     await expect(announce).toHaveAttribute('aria-live', 'polite');
     await expect(announce).toHaveText(`${progress}, 2 failed`, { timeout: 10000 });
 });
+
+/** Trigger what the silence watchdog triggers, without waiting out its sixty-second clock. */
+const giveUpNow = (page: Page): Promise<void> =>
+    page.evaluate(async () => {
+        const specifier = '/assets/js/index.js';
+        const { giveUpOnOutstandingRequests } = (await import(specifier)) as { giveUpOnOutstandingRequests: () => void };
+        giveUpOnOutstandingRequests();
+    });
+
+test('a watchdog give-up paints its waiting cards red with "No reply from the server" and lists each in the bin', async ({ page }) => {
+    // Every request stops after its `exists` step, so the rest of its cards wait for a reply that never comes.
+    await installReplyingWebSocketStub(page, { stopAfterStep: 'exists' });
+    await page.goto('/index.php');
+    await startRun(page);
+
+    const sourceCards = page.locator('#sourceDataTests .sourcedata-tests .card');
+    await expect.poll(async () => sourceCards.and(page.locator('.bg-success')).count(), { timeout: 20000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(200);
+    const waiting = await sourceCards.and(page.locator('.bg-info')).count();
+    expect(waiting).toBeGreaterThan(0);
+
+    await giveUpNow(page);
+
+    // No grey card is left beside a Failed total that counts it.
+    await expect(sourceCards.and(page.locator('.bg-info'))).toHaveCount(0);
+    const red = await page.locator('.card.bg-danger').count();
+    expect(red).toBe(waiting);
+    expect(Number(await page.locator('#failedCount').textContent())).toBe(red);
+    expect(await binCount(page)).toBe(red);
+
+    await page.locator('#failureBinButton').click();
+    const group = page.locator('#failureBinPanel [data-section="VALIDATE SOURCE DATA"]');
+    await expect(group).toHaveCount(1);
+    // Each entry names its card, so each can be found in the grid.
+    await expect(group.getByRole('link', { name: 'Show in grid' })).toHaveCount(red);
+    await expect(group).toContainText('No reply from the server');
+    await expect(sourceCards.and(page.locator('.bg-danger')).first().locator('.error-tooltip'))
+        .toHaveAttribute('data-bs-title', 'No reply from the server');
+});

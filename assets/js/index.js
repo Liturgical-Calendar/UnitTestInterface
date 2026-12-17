@@ -973,7 +973,7 @@ const phaseRunner = createPhaseRunner( {
     // server minted, turned into a class with `idToCardClass()`.
     cardSlugFor: ( check ) => ( undefined === check.id ? slugify( check.validate ) : idToCardClass( check.id ) ),
     onAdvance: () => runTests(),
-    onUnattributableFailure: () => countUnattributableFailure(),
+    onUnattributableFailure: ( message ) => countUnattributableFailure( message ),
     // One card the runner painted red for a request the server rejected outright (#70). Recorded
     // and counted exactly as an `error` step frame for that card would be: the global and phase
     // totals through `countFailure()`, with a bin entry naming the card painted with the rejection
@@ -987,6 +987,17 @@ const phaseRunner = createPhaseRunner( {
             refreshUnitTestFailedCount( card );
         }
     },
+    // One card the watchdog gave up on, already painted red with "No reply from the server": counted
+    // and recorded as an attributed failure, with its own carded entry rather than a card-less one.
+    onAbandonedCard: ( card, selector ) => {
+        resultCollector.record( phaseForState(), { type: 'error', text: binStrings.noReply }, selector );
+        countFailure();
+        noteResult( false, { phase: binPhaseForState(), ...describeCard( card ), message: binStrings.noReply, card } );
+        if ( currentState === TestState.SpecificUnitTests ) {
+            refreshUnitTestFailedCount( card );
+        }
+    },
+    noReplyText: binStrings.noReply,
     // The `onOpen` callback handed to `createWebSocketClient()` only resets `currentState` when no
     // run is in flight (#66), so a mid-run reconnect cannot land the watchdog in the `ReadyState`
     // case and restart a phase. Note that adding `currentRunToken !== null` here would be inert: the
