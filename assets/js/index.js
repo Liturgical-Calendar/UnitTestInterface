@@ -82,18 +82,47 @@ const {
     failureBinStrings = {},
 } = window.LitCalConfig;
 
-/** The bin's strings, translated in layout/footer.php; English only if a config predates them. */
+/**
+ * The bin's strings, translated in layout/footer.php; English only if a config predates them.
+ * `failed` and `unrecorded` are plural forms keyed by CLDR category (see {@link pluralString}).
+ */
 const binStrings = {
-    failed: '%d failed',
+    failed: { one: '%d failed', other: '%d failed' },
     unreadable: 'A reply from the server could not be read',
     noReply: 'No reply from the server',
-    unrecorded: '%d more failures were counted in this run but not recorded',
+    unrecorded: {
+        one: '%d more failure was counted in this run but not recorded',
+        other: '%d more failures were counted in this run but not recorded'
+    },
     showInGrid: 'Show in grid',
     empty: 'No failures.',
     unknown: 'unknown',
     progress: '%1$s / %2$s',
     announce: '%1$s, %2$s',
     ...failureBinStrings
+};
+
+// The page's locale may come in POSIX form (`pt_BR`), which Intl refuses with a RangeError.
+const intlLocale = ( () => {
+    const tag = String( locale ).replace( /_/g, '-' );
+    try {
+        return Intl.getCanonicalLocales( tag )[ 0 ] ?? 'en';
+    } catch {
+        return 'en';
+    }
+} )();
+const numberFormat = new Intl.NumberFormat( intlLocale );
+const pluralRules = new Intl.PluralRules( intlLocale );
+
+/**
+ * Fill `%d` in the form of `forms` that the locale uses for `n`.
+ * @param {string|Object<string, string>} forms - CLDR category -> string, or one string for every count.
+ * @param {number} n
+ * @returns {string}
+ */
+const pluralString = ( forms, n ) => {
+    const form = 'string' === typeof forms ? forms : ( forms[ pluralRules.select( n ) ] ?? forms.other ?? '' );
+    return form.replace( '%d', numberFormat.format( n ) );
 };
 
 const thisYear = new Date().getFullYear();
@@ -712,7 +741,12 @@ const failureBin = ( () => {
     const list = document.querySelector( '#failureBinList' );
     // The count is announced through the throttled #runProgressAnnounce, not from the button.
     const countElement = document.querySelector( '#failureBinCount' );
-    return button && list ? createFailureBin( { button, list, strings: binStrings, countElement } ) : null;
+    const strings = {
+        ...binStrings,
+        failed: ( n ) => pluralString( binStrings.failed, n ),
+        unrecorded: ( n ) => pluralString( binStrings.unrecorded, n )
+    };
+    return button && list ? createFailureBin( { button, list, strings, countElement } ) : null;
 } )();
 
 // A bottom sheet on a phone, a side panel from `md` up, so the bar stays in view either way.
@@ -791,8 +825,15 @@ document.addEventListener( 'failurebin:showcard', ( e ) => {
         pending.push( whenOwnEvent( el, 'shown.bs.collapse' ) );
         bootstrap.Collapse.getOrCreateInstance( el, { toggle: false } ).show();
     } );
+    // Bootstrap gives focus back to the bin's button on `hidden.bs.offcanvas`, before this runs, so
+    // focusing the card here is what sticks.
     Promise.all( pending ).then( () => {
         card.scrollIntoView( { block: 'center' } );
+        if ( !card.hasAttribute( 'tabindex' ) ) {
+            card.setAttribute( 'tabindex', '-1' );
+            card.addEventListener( 'blur', () => card.removeAttribute( 'tabindex' ), { once: true } );
+        }
+        card.focus( { preventScroll: true } );
         highlightedCard?.classList.remove( 'card-highlight' );
         clearTimeout( highlightTimer );
         highlightedCard = card;
@@ -832,7 +873,6 @@ const sectionLabelFor = ( phase ) => {
 
 const FEED_LINES = 3;
 const ANNOUNCE_EVERY_MS = 5000;
-const numberFormat = new Intl.NumberFormat( locale );
 let lastAnnounced = 0;
 let announceTimer = null;
 
@@ -855,24 +895,33 @@ const renderProgress = ( { complete = false } = {} ) => {
     bar.setAttribute( 'aria-valuemax', String( total ) );
     bar.querySelector( '.progress-bar' )?.style.setProperty( 'width', `${total ? ( 100 * done / total ) : 0}%` );
     updateText( 'runProgressText', text );
+};
 
-    // The bar changes on every frame; a screen reader hears it at most every few seconds, and
-    // always hears where it ended.
-    const announce = () => {
-        lastAnnounced = Date.now();
-        announceTimer = null;
-        updateText( 'runProgressAnnounce', binStrings.announce
-            .replace( '%1$s', document.querySelector( '#runProgressText' )?.textContent ?? '' )
-            .replace( '%2$s', binStrings.failed.replace( '%d', numberFormat.format( failedTests ) ) ) );
-    };
+/**
+ * Tell a screen reader the progress and the failed count now. Called at the end of a run and once
+ * for a replay; during a run, through {@link scheduleAnnouncement}. Never for a scaffold rebuild,
+ * which would announce "0 / N" on every page load and calendar change.
+ * @returns {void}
+ */
+const announceNow = () => {
+    clearTimeout( announceTimer );
+    announceTimer = null;
+    lastAnnounced = Date.now();
+    updateText( 'runProgressAnnounce', binStrings.announce
+        .replace( '%1$s', document.querySelector( '#runProgressText' )?.textContent ?? '' )
+        .replace( '%2$s', pluralString( binStrings.failed, failedTests ) ) );
+};
+
+/** During a run: the bar changes on every frame, a screen reader hears it at most every few seconds. */
+const scheduleAnnouncement = () => {
     if ( null !== announceTimer ) {
         return;
     }
     const wait = lastAnnounced + ANNOUNCE_EVERY_MS - Date.now();
     if ( wait <= 0 ) {
-        announce();
+        announceNow();
     } else {
-        announceTimer = setTimeout( announce, wait );
+        announceTimer = setTimeout( announceNow, wait );
     }
 };
 
@@ -908,6 +957,7 @@ const noteResult = ( passed, entry ) => {
     }
     pushFeedLine( passed, entry );
     renderProgress();
+    scheduleAnnouncement();
 };
 
 /**
@@ -1330,6 +1380,7 @@ const runTests = () => {
             safeToastShow('#tests-complete');
             currentRunToken = null;
             runInFlight = false;
+            announceNow();
             applyControlAvailability();
             const spinIcon = document.querySelector('.fa-spin');
             if (spinIcon) {
@@ -1556,7 +1607,9 @@ const handleWebSocketMessage = ( e ) => {
             // Silently ignoring it (while still advancing the state machine below) is how a
             // protocol error used to disappear from the UI entirely.
             console.error( `Unexpected response type "${responseData.type}" — treating as a failure.`, responseData );
-            countUnattributableFailure();
+            // An `echobot` says why it refused; that reason is what the bin should show.
+            const serverText = 'string' === typeof responseData.text ? responseData.text.trim() : '';
+            countUnattributableFailure( serverText || undefined );
         }
     } catch ( handlerError ) {
         // Same reasoning as the parse guard: a response we cannot process must not stop
@@ -2509,6 +2562,7 @@ document.querySelector('#startTestRunnerBtn').addEventListener('click', () => {
         currentState = TestState.Stopped;
         currentRunToken = null;
         runInFlight = false;
+        announceNow();
         applyControlAvailability();
         const spinIcon = document.querySelector('#startTestRunnerBtn .fa-spin');
         if (spinIcon) {
@@ -2613,6 +2667,9 @@ const syncControlsToStoredRun = ( run ) => {
 
 const replayCalendarsRun = async ( file ) => {
     const run = await fetchRunDetail( file );
+    // Before anything is rebuilt: the scaffold below is not built through setupPage(), so nothing
+    // else clears a live run's feed, and a replay that throws part-way must not keep its bin.
+    resetRunSummary();
     // Before the module state below, and before any painting: the rite dispatch rebuilds the
     // calendar select's options, and doing that after the scaffold was painted would be a second
     // chance for a handler to rebuild it.
@@ -2682,6 +2739,7 @@ const replayCalendarsRun = async ( file ) => {
     successfulTests = run.counts.successful;
     failedTests = run.counts.failed;
     renderProgress( { complete: true } );
+    announceNow();
     initInfoTooltips();
 };
 

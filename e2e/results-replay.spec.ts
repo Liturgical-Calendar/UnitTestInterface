@@ -1,10 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { seedStoredRun, removeSeededRuns } from './storedRuns';
+import { dropStubRoutes, installReplyingWebSocketStub } from './websocket-stub';
 
 // Seeded run files are stored in the real results/ directory, which real users
 // browse via the "Past Runs" dropdown — clean them up so e2e fixtures don't
 // pollute the UI (they look like broken partial runs when replayed).
 test.afterAll(removeSeededRuns);
+test.afterEach(dropStubRoutes);
 
 test('replays a stored calendars run onto the dashboard', async ({ page, request }) => {
     // Seed a small run with mixed statuses across all three phases.
@@ -238,4 +240,53 @@ test('returning to Live empties the bin', async ({ page, request }) => {
     await expect(page.locator('#failureBinButton')).toHaveClass(/btn-secondary/);
     await expect(page.locator('#failureBinList')).not.toContainText('seeded parse failure');
     await expect(page.locator('#failureBinList')).toContainText('No failures.');
+});
+
+test('one unrecorded failure reads in the singular', async ({ page, request }) => {
+    const file = await seedStoredRun(request, runWithFailures(2, [
+        { selector: '.proprium-de-sanctis-2002.step-parses', message: 'seeded parse failure' },
+    ]));
+    await replay(page, file);
+
+    await expect(page.locator('#failureBinCount')).toHaveText('2 failed');
+    await expect(page.locator('#failureBinList')).toContainText('1 more failure was counted in this run but not recorded');
+});
+
+test('a replay after a live run shows the stored run alone: an empty feed and only its failures', async ({ page, request }) => {
+    const file = await seedStoredRun(request, runWithFailures(1, [
+        { selector: '.proprium-de-sanctis-2002.step-parses', message: 'seeded parse failure' },
+    ]));
+    await installReplyingWebSocketStub(page);
+    // The live run's first `validates` reply fails, so its bin has an entry the replay must not keep.
+    await page.addInitScript(() => {
+        type Frame = { type?: string; step?: string; status?: string; text?: string };
+        type StubCtor = new (url: string) => { deliver(frame: Frame): void };
+        const w = window as unknown as { WebSocket: StubCtor };
+        const Base = w.WebSocket;
+        let injected = false;
+        w.WebSocket = class extends Base {
+            deliver(frame: Frame): void {
+                if (!injected && frame.type === 'success' && frame.step === 'validates') {
+                    injected = true;
+                    super.deliver({ ...frame, type: 'error', status: 'fail', text: 'live run failure' });
+                    return;
+                }
+                super.deliver(frame);
+            }
+        } as StubCtor;
+    });
+    await page.goto('/');
+    const startBtn = page.locator('#startTestRunnerBtn');
+    await expect(startBtn).toBeEnabled({ timeout: 20000 });
+    await startBtn.click();
+    await expect(page.locator('#startTestRunnerBtnLbl')).toHaveText('Tests Complete', { timeout: 60000 });
+    await expect(page.locator('#runFeed > li')).toHaveCount(3);
+    await expect(page.locator('#failureBinList')).toContainText('live run failure');
+
+    await page.selectOption('#pastRunsSelect', file);
+    await expect(page.locator('#failedCount')).toHaveText('1');
+    await expect(page.locator('#failureBinCount')).toHaveText('1 failed');
+    await expect(page.locator('#runFeed > li')).toHaveCount(0);
+    await expect(page.locator('#failureBinList')).toContainText('seeded parse failure');
+    await expect(page.locator('#failureBinList')).not.toContainText('live run failure');
 });

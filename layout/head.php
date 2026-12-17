@@ -79,6 +79,6 @@ if (file_exists("assets/css/{$pageName}.css")) {
 }
 ?>
 </head>
-<body class="sb-nav-fixed pb-5">
+<body class="sb-nav-fixed">
 <?php
 include_once('layout/topnavbar.php');

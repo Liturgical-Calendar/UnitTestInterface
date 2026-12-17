@@ -186,11 +186,12 @@ include_once('layout/head.php');
                      most every few seconds so it is not flooded. -->
                 <span id="runProgressAnnounce" class="visually-hidden" aria-live="polite"></span>
                 <div class="d-flex flex-wrap align-items-start gap-3">
-                    <button id="failureBinButton" type="button" class="btn btn-secondary"
+                    <button id="failureBinButton" type="button" class="btn btn-secondary" aria-haspopup="dialog"
                         data-bs-toggle="offcanvas" data-bs-target="#failureBinPanel" aria-controls="failureBinPanel"
                     ><i class="fas fa-circle-xmark fa-fw" aria-hidden="true"></i> <span id="failureBinCount"><?php
-                        echo sprintf(_('%d failed'), 0);
-                    ?></span></button>
+                        /* translators: %d: the number of failed steps */
+                        echo sprintf(ngettext('%d failed', '%d failed', 0), 0);
+                    ?></span> <span class="visually-hidden"><?php echo _('Show failures'); ?></span></button>
                     <ul id="runFeed" class="run-feed list-unstyled small mb-0" aria-hidden="true"></ul>
                 </div>
             </div>

@@ -181,3 +181,36 @@ test('an entry with no message renders an empty message, not "undefined"', async
     expect(r.list).not.toContain('undefined');
     expect(r.count).toBe(1);
 });
+
+test('a count string may be a function of the count, for plural forms', async ({ page }) => {
+    const r = await page.evaluate(async (s) => {
+        const specifier = '/assets/js/failureBin.js';
+        const { createFailureBin } = (await import(specifier)) as {
+            createFailureBin: (o: unknown) => { add: (e: unknown) => void; addUnrecorded: (n: number) => void };
+        };
+        const button = document.createElement('button');
+        const list = document.createElement('div');
+        const bin = createFailureBin({
+            button,
+            list,
+            strings: { ...s, failed: (n: number) => `${n} F${n === 1 ? '' : 's'}`, unrecorded: (n: number) => `${n} U${n === 1 ? '' : 's'}` },
+        });
+        bin.addUnrecorded(1);
+        return { button: button.textContent ?? '', list: list.textContent ?? '' };
+    }, strings);
+    expect(r.button).toBe('1 F');
+    expect(r.list.trim()).toBe('1 U');
+});
+
+test('the page gives each plural category of its locale its own form', async ({ page, baseURL }) => {
+    // Polish has one, few and many for whole numbers, which a singular/plural pair cannot cover.
+    await page.context().addCookies([{ name: 'currentLocale', value: 'pl', url: baseURL ?? 'http://127.0.0.1:3013' }]);
+    await page.goto('/');
+    const forms = await page.evaluate(() => {
+        const config = (window as unknown as { LitCalConfig: { failureBinStrings: Record<string, unknown> } }).LitCalConfig;
+        return { failed: config.failureBinStrings.failed, unrecorded: config.failureBinStrings.unrecorded };
+    });
+    for (const f of [forms.failed, forms.unrecorded]) {
+        expect(Object.keys(f as object)).toEqual(expect.arrayContaining(['one', 'few', 'many', 'other']));
+    }
+});

@@ -214,3 +214,70 @@ test('a watchdog give-up paints its waiting cards red with "No reply from the se
     await expect(sourceCards.and(page.locator('.bg-danger')).first().locator('.error-tooltip'))
         .toHaveAttribute('data-bs-title', 'No reply from the server');
 });
+
+/**
+ * Wrap the stub so that, just before its first `validates` reply, it delivers one more frame:
+ * `extra` laid over that reply (`over: true`), or `extra` alone with the run's token.
+ */
+const deliverBeforeFirstValidates = async (page: Page, extra: Record<string, unknown>, over: boolean): Promise<void> => {
+    await page.addInitScript(({ extra, over }) => {
+        type Frame = { type?: string; step?: string; runToken?: string };
+        type StubCtor = new (url: string) => { deliver(frame: unknown): void };
+        const w = window as unknown as { WebSocket: StubCtor };
+        const Base = w.WebSocket;
+        let injected = false;
+        w.WebSocket = class extends Base {
+            deliver(frame: Frame): void {
+                if (!injected && frame.type === 'success' && frame.step === 'validates') {
+                    injected = true;
+                    super.deliver(over ? { ...frame, ...extra } : { ...extra, runToken: frame.runToken });
+                }
+                super.deliver(frame);
+            }
+        } as StubCtor;
+    }, { extra, over });
+};
+
+test('an unexpected frame type that carries server text lands in the bin with that text', async ({ page }) => {
+    await installReplyingWebSocketStub(page);
+    await deliverBeforeFirstValidates(page, { type: 'echobot', text: 'Invalid message' }, false);
+    await page.goto('/index.php');
+    await runToCompletion(page);
+
+    expect(await binCount(page)).toBe(1);
+    expect(await binCount(page)).toBe(Number(await page.locator('#failedCount').textContent()));
+    const list = page.locator('#failureBinList');
+    await expect(list).toContainText('Invalid message');
+    await expect(list).not.toContainText('A reply from the server could not be read');
+});
+
+test('an error frame for a card that is not registered lands in the bin as unknown, with its message', async ({ page }) => {
+    await installReplyingWebSocketStub(page);
+    await deliverBeforeFirstValidates(page, { type: 'error', status: 'fail', requestId: 'no-such-request', text: 'Orphan failure' }, true);
+    await page.goto('/index.php');
+    await runToCompletion(page);
+
+    expect(await binCount(page)).toBe(1);
+    expect(await binCount(page)).toBe(Number(await page.locator('#failedCount').textContent()));
+    const group = page.locator('#failureBinList [data-section="VALIDATE SOURCE DATA"]');
+    await expect(group).toContainText('unknown · unknown');
+    await expect(group).toContainText('Orphan failure');
+    await expect(group.getByRole('link', { name: 'Show in grid' })).toHaveCount(0);
+});
+
+test('with no run, nothing is announced', async ({ page }) => {
+    await installReplyingWebSocketStub(page);
+    await page.goto('/index.php');
+    await expect(page.locator('#startTestRunnerBtn')).toBeEnabled({ timeout: 20000 });
+    // Past the announcement's throttle interval, which is when a deferred one would have landed.
+    await page.waitForTimeout(6000);
+    await expect(page.locator('#runProgressAnnounce')).toHaveText('');
+});
+
+test('the bin button says it opens the list of failures', async ({ page }) => {
+    await installReplyingWebSocketStub(page);
+    await page.goto('/index.php');
+    const button = page.locator('#failureBinButton');
+    await expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    await expect(page.getByRole('button', { name: /^0 failed\s*Show failures$/ })).toHaveCount(1);
+});

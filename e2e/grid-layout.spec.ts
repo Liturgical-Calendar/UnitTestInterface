@@ -158,10 +158,14 @@ test('"Show in grid" opens the grid and the item\'s section and scrolls the card
     await expect(panel).toBeHidden();
     await expect(page.locator('#allChecks')).toBeVisible();
     await expect(page.locator('#sourceDataTests')).toBeVisible();
+    await expect(page.locator('#allChecksToggle')).toHaveAttribute('aria-expanded', 'true');
     const card = page.locator('#sourceDataTests .card-highlight');
     await expect(card).toHaveCount(1);
     await expect(card).toHaveClass(/bg-danger/);
     await expect(card).toBeInViewport();
+    // Focus follows, so a keyboard or screen-reader user lands on the card, not back on the bin's button.
+    // Found by its colour, since the highlight class is gone in two seconds.
+    await expect(page.locator('#sourceDataTests .card.bg-danger')).toBeFocused();
     // The highlight is a moment's pointer, not a state.
     await expect(card).toHaveCount(0, { timeout: 4000 });
 });

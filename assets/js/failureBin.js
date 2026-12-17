@@ -15,10 +15,11 @@
  * @property {Element|null} card
  *
  * @typedef {Object} FailureBinStrings
- * @property {string} failed `%d` is replaced with the count
+ * @property {string|function(number): string} failed `%d` is replaced with the count; a function is
+ *   given the count and returns the whole text, so a page can choose the plural form
  * @property {string} unreadable
  * @property {string} noReply
- * @property {string} unrecorded `%d` is replaced with the count
+ * @property {string|function(number): string} unrecorded as `failed`
  * @property {string} showInGrid
  * @property {string} empty
  * @property {string} unknown
@@ -63,12 +64,14 @@ export function createFailureBin( { button, list, strings, countElement = null }
         button.append( countEl );
     }
 
+    const withCount = ( text, n ) => ( 'function' === typeof text ? text( n ) : text.replace( '%d', String( n ) ) );
+
     const emptyEl = document.createElement( 'p' );
     emptyEl.className = 'text-muted mb-0';
     emptyEl.textContent = strings.empty;
 
     const refresh = () => {
-        countEl.textContent = strings.failed.replace( '%d', String( total ) );
+        countEl.textContent = withCount( strings.failed, total );
         button.classList.toggle( 'btn-danger', total > 0 );
         button.classList.toggle( 'btn-secondary', total === 0 );
         if ( total > 0 ) {
@@ -139,7 +142,7 @@ export function createFailureBin( { button, list, strings, countElement = null }
             const row = document.createElement( 'p' );
             row.className = 'mb-2 fst-italic';
             row.dataset.unrecorded = String( n );
-            row.textContent = strings.unrecorded.replace( '%d', String( n ) );
+            row.textContent = withCount( strings.unrecorded, n );
             list.append( row );
             total += n;
             refresh();
