@@ -196,8 +196,18 @@ test('"Show in grid" reaches a card in the closed resource-data section on a pho
     await page.goto('/resources.php');
     await runToCompletion(page);
 
+    // A run opens the section it is working through, so close it again: the point is that
+    // "Show in grid" reopens both it and the closed #allChecks around it.
+    await page.evaluate(() => {
+        const section = document.querySelector('#resourceDataTests');
+        const w = window as unknown as { bootstrap: { Collapse: { getOrCreateInstance(el: Element, opts: object): { hide(): void } } } };
+        if (section) {
+            w.bootstrap.Collapse.getOrCreateInstance(section, { toggle: false }).hide();
+        }
+    });
+    await expect(page.locator('#resourceDataTests')).not.toHaveClass(/\b(show|collapsing)\b/);
+
     await expect(page.locator('#allChecks')).toBeHidden();
-    await expect(page.locator('#resourceDataTests')).not.toHaveClass(/\bshow\b/);
 
     await page.locator('#failureBinButton').click();
     const panel = page.locator('#failureBinPanel');
@@ -212,4 +222,18 @@ test('"Show in grid" reaches a card in the closed resource-data section on a pho
     await expect(card).toHaveClass(/bg-danger/);
     await expect(card).toBeInViewport();
     await expect(page.locator('#resourceDataTests .card.bg-danger').first()).toBeFocused();
+});
+
+test('changing the response format after a failed run empties the bin with the cards it named', async ({ page }) => {
+    await installReplyingWebSocketStub(page, { rejectActions: ['executeValidation'] });
+    await page.goto('/resources.php');
+    await runToCompletion(page);
+    expect(await binCount(page)).toBeGreaterThan(0);
+
+    // The format change rebuilds every card, so nothing the bin listed exists any more.
+    await page.selectOption('#APIResponseSelect', 'YML');
+    await expect.poll(() => binCount(page)).toBe(0);
+    await expect(page.locator('#failedCount')).toHaveText('0');
+    await expect(page.locator('#runFeed > li')).toHaveCount(0);
+    await expect(page.locator('#failureBinList')).not.toContainText('Show in grid');
 });

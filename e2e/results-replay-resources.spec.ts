@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { installReplyingWebSocketStub, dropStubRoutes } from './websocket-stub';
-import { seedStoredRun, removeSeededRuns } from './storedRuns';
+import { seedStoredRun, removeSeededRuns, waitPastSeededSecond } from './storedRuns';
 
 // Clean up seeded run files so e2e fixtures don't pollute the real Past Runs dropdown.
 test.afterAll(removeSeededRuns);
@@ -172,6 +172,8 @@ test('a replay after a live run shows the stored run alone: an empty feed and on
     const file = await seedStoredRun(request, resourcesRunWithFailures(1, [
         { selector: '.memorials-from-decrees.step-parses', message: 'seeded parse failure' },
     ]));
+    // The live run's save must not land in the seeded run's second and overwrite it.
+    await waitPastSeededSecond(file);
     await installReplyingWebSocketStub(page);
     // The live run's first `parses` reply fails, so its bin has an entry the replay must not keep.
     await page.addInitScript(() => {

@@ -1730,6 +1730,9 @@ document.querySelector('#APIResponseSelect')?.addEventListener('change', ( ev ) 
     ReadyToRunTests.PageReady = false;
     currentResponseType = ev.currentTarget.value;
     console.log( `currentResponseType: ${currentResponseType}` );
+    // The rebuild replaces every card, so the previous run's counters, feed and bin go with them;
+    // otherwise the bin would keep entries whose "Show in grid" points at cards no longer there.
+    resetTestUI();
     setupPage();
     ReadyToRunTests.tryEnableBtn();
 });
