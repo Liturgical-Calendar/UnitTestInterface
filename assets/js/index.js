@@ -15,7 +15,6 @@ import {
     selectExistingValue,
     updateText,
     slugify,
-    slugifySelector,
 } from './common.js';
 
 import {
@@ -2509,7 +2508,7 @@ const replayCalendarsRun = async ( file ) => {
         [ 'sourceData', run.sourceDataResults ],
         [ 'calendarData', run.calendarDataResults ],
         [ 'unitTests', run.unitTestResults ]
-    ], run.counts?.failed, storedCard );
+    ], run.counts?.failed );
     // The module totals mirror #successfulCount / #failedCount, as they do in a live run, so the
     // announcement names the stored failed count. Live view zeroes them again (resetTestUI).
     successfulTests = run.counts.successful;
@@ -2517,25 +2516,6 @@ const replayCalendarsRun = async ( file ) => {
     renderProgress( { complete: true } );
     announceNow();
     initInfoTooltips();
-};
-
-/**
- * The card a stored descriptor's selector names, in its phase's panel, or null.
- * Slugified as `applyResultToDom()` does when it paints the same descriptor.
- * @param {string} phase
- * @param {?string} selector
- * @returns {?Element}
- */
-const storedCard = ( phase, selector ) => {
-    if ( typeof selector !== 'string' || '' === selector.trim() ) {
-        return null;
-    }
-    const scope = document.querySelector( SECTION_PANEL[ phase ] ) ?? document;
-    try {
-        return scope.querySelector( slugifySelector( selector.trim() ) );
-    } catch {
-        return null;
-    }
 };
 
 /**

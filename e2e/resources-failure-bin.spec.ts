@@ -106,10 +106,12 @@ test('a watchdog give-up paints waiting cards red with "No reply from the server
 
     await expect(cards.and(page.locator('.bg-info'))).toHaveCount(0);
     expect(await cards.and(page.locator('.bg-danger')).count()).toBe(waiting);
-    await expect(cards.and(page.locator('.bg-danger')).first().locator('.error-tooltip'))
-        .toHaveAttribute('data-bs-title', 'No reply from the server');
+    const dangerCards = cards.and(page.locator('.bg-danger'));
+    for (let i = 0; i < waiting; i++) {
+        await expect(dangerCards.nth(i).locator('.error-tooltip')).toHaveAttribute('data-bs-title', 'No reply from the server');
+    }
     const failed = Number(await page.locator('#failedCount').textContent());
-    expect(failed).toBeGreaterThanOrEqual(waiting);
+    expect(failed).toBe(waiting);
     expect(await binCount(page)).toBe(failed);
 
     await page.locator('#failureBinButton').click();
@@ -138,7 +140,7 @@ test('a second run starts with 0 failed, an empty feed and the bar at 0', async 
             now: document.querySelector('#runProgress')?.getAttribute('aria-valuenow') ?? '',
         };
     });
-    expect(afterClick.bin).toContain('0');
+    expect(Number(afterClick.bin.match(/\d+/)?.[0])).toBe(0);
     expect(afterClick.failed).toBe('0');
     expect(afterClick.feed).toBe(0);
     expect(afterClick.now).toBe('0');
@@ -161,4 +163,53 @@ test('the progress bar ends at N / N and the feed shows the last three steps', a
     const formatted = new Intl.NumberFormat('en').format(total);
     await expect(page.locator('#runProgressText')).toHaveText(`${formatted} / ${formatted}`);
     await expect(page.locator('#runFeed li')).toHaveCount(3);
+});
+
+/** A label as long as a URL with a long path, and with nowhere to break. */
+const LONG_LABEL = `https://example.invalid/api/dev/${'x'.repeat(90)}`;
+
+test('long unbroken labels wrap in the feed and the bin on a phone: the page does not scroll sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installReplyingWebSocketStub(page, { rejectActions: ['executeValidation'] });
+    await page.goto('/resources.php');
+    await expect(page.locator('#startTestRunnerBtn')).toBeEnabled({ timeout: 20000 });
+    // The scaffold is already built; give every item a label that cannot break.
+    await page.evaluate((label) => {
+        document.querySelectorAll('[data-item-label]').forEach((el) => el.setAttribute('data-item-label', label));
+    }, LONG_LABEL);
+    await runToCompletion(page);
+
+    await expect(page.locator('#runFeed li').first()).toContainText(LONG_LABEL);
+    await page.locator('#failureBinButton').click();
+    const panel = page.locator('#failureBinPanel');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText(LONG_LABEL);
+
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    const overflow = await panel.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(overflow.scroll).toBeLessThanOrEqual(overflow.client);
+});
+
+test('"Show in grid" reaches a card in the closed resource-data section on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installReplyingWebSocketStub(page, { rejectActions: ['executeValidation'] });
+    await page.goto('/resources.php');
+    await runToCompletion(page);
+
+    await expect(page.locator('#allChecks')).toBeHidden();
+    await expect(page.locator('#resourceDataTests')).not.toHaveClass(/\bshow\b/);
+
+    await page.locator('#failureBinButton').click();
+    const panel = page.locator('#failureBinPanel');
+    await expect(panel).toBeVisible();
+    await panel.getByRole('link', { name: 'Show in grid' }).first().click();
+
+    await expect(panel).toBeHidden();
+    await expect(page.locator('#allChecks')).toHaveClass(/\bshow\b/);
+    await expect(page.locator('#resourceDataTests')).toHaveClass(/\bshow\b/);
+    const card = page.locator('#resourceDataTests .card-highlight');
+    await expect(card).toHaveCount(1);
+    await expect(card).toHaveClass(/bg-danger/);
+    await expect(card).toBeInViewport();
+    await expect(page.locator('#resourceDataTests .card.bg-danger').first()).toBeFocused();
 });

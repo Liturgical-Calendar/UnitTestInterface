@@ -14,8 +14,7 @@ import {
     safeToastShow,
     updateText,
     slugify,
-    escapeHtmlAttr,
-    slugifySelector
+    escapeHtmlAttr
 } from './common.js';
 
 import {
@@ -444,11 +443,10 @@ const CARD_ICON = '<svg class="svg-inline--fa fa-circle-question fa-fw" aria-hid
  * against, which is worth more here than matching the live page's shorter spelling.
  *
  * @param {string} resource The name of the resource.
- * @param {number} idx The index of the resource.
  * @param {string} path The URL or path this check addresses.
  * @returns {string} The HTML template for the resource.
  */
-const resourceTemplate = (resource, idx, path) => {
+const resourceTemplate = (resource, path) => {
     const resourceSlug = slugify(resource);
     return `<div data-item-label="${escapeHtmlAttr(path)}">
     <div class="text-center mt-1 mb-0 bg-secondary text-white"><span title="${escapeHtmlAttr(path)}" class="text-break d-inline-block w-75">${escapeHtmlAttr(path)}</span></div>
@@ -786,8 +784,8 @@ const buildScaffolding = ( cfg ) => {
     const resourceContainer = document.querySelector('#resourceDataTests .resourcedata-tests');
     if ( resourceContainer ) {
         resourceContainer.innerHTML = '';
-        cfg.resourceDataChecks.forEach( ( { key, path }, idx ) => {
-            resourceContainer.insertAdjacentHTML('beforeend', resourceTemplate( key, idx, path ));
+        cfg.resourceDataChecks.forEach( ( { key, path } ) => {
+            resourceContainer.insertAdjacentHTML('beforeend', resourceTemplate( key, path ));
         } );
     }
     const sourceContainer = document.querySelector('#sourceDataTests .sourcedata-tests');
@@ -868,7 +866,7 @@ const { binStrings, sectionLabelFor, announceNow, noteResult } = runSummary;
 
 installShowInGrid();
 
-/** The bin's phase key for `currentState`. Not {@link phaseForState}: that one is the stored format's. */
+/** The bin's phase key for `currentState`. On this page the stored-format keys and the section keys coincide (`apiPath`, `sourceData`). */
 const binPhaseForState = () => phaseForState();
 
 /**
@@ -1820,25 +1818,6 @@ const syncControlsToStoredRun = ( run ) => {
     }
 };
 
-/**
- * The card a stored descriptor's selector names, in its phase's panel, or null.
- * Slugified as `applyResultToDom()` does when it paints the same descriptor.
- * @param {string} phase
- * @param {?string} selector
- * @returns {?Element}
- */
-const storedCard = ( phase, selector ) => {
-    if ( typeof selector !== 'string' || '' === selector.trim() ) {
-        return null;
-    }
-    const scope = document.querySelector( SECTION_PANEL[ phase ] ) ?? document;
-    try {
-        return scope.querySelector( slugifySelector( selector.trim() ) );
-    } catch {
-        return null;
-    }
-};
-
 const replayResourcesRun = async ( file ) => {
     const run = await fetchRunDetail( file );
     // Before anything is rebuilt: a replay that throws part-way must not keep a live run's bin.
@@ -1868,7 +1847,7 @@ const replayResourcesRun = async ( file ) => {
     runSummary.fillFromStoredRun( [
         [ 'apiPath', run.apiPathResults ],
         [ 'sourceData', run.sourceDataResults ]
-    ], run.counts?.failed, storedCard );
+    ], run.counts?.failed );
     // The module totals mirror #successfulCount / #failedCount, as in a live run, so the
     // announcement names the stored failed count. Live view zeroes them again (resetTestUI).
     successfulTests = run.counts.successful;

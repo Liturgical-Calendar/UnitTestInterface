@@ -6,7 +6,7 @@
  * @module runSummary
  */
 
-import { updateText } from './common.js';
+import { updateText, slugifySelector } from './common.js';
 import { createFailureBin, describeCard } from './failureBin.js';
 
 const FEED_LINES = 3;
@@ -120,7 +120,7 @@ export const installShowInGrid = () => {
  * Idempotent, and a no-op where the page has no `#allChecks`.
  * @returns {void}
  */
-export const openAllChecksFromMd = () => {
+const openAllChecksFromMd = () => {
     const allChecks = document.querySelector( '#allChecks' );
     if ( !allChecks || !window.matchMedia( '(min-width: 768px)' ).matches ) {
         return;
@@ -138,6 +138,10 @@ export const openAllChecksFromMd = () => {
  *
  * Fed from the places that *count* a result, never from the painter, so the bin's count is the
  * Failed total by construction and the bar's "done" is the two totals added up.
+ *
+ * Construction has DOM side effects: it places `#failureBinPanel` as an offcanvas bottom/end and adds a
+ * matchMedia listener that keeps it placed, and opens `#allChecks` from `md` up. Each page therefore
+ * calls it exactly once, after the server-rendered markup exists.
  *
  * @param {Object} options
  * @param {Object} [options.strings] - The page's `failureBinStrings`, merged over English defaults.
@@ -201,6 +205,24 @@ export const createRunSummary = ( { strings = {}, locale, counts, sectionPanels 
     } )();
 
     openAllChecksFromMd();
+
+    /**
+     * The card a stored descriptor's selector names, in its phase's panel, or null.
+     * @param {string} phase
+     * @param {?string} selector
+     * @returns {?Element}
+     */
+    const storedCard = ( phase, selector ) => {
+        if ( typeof selector !== 'string' || '' === selector.trim() ) {
+            return null;
+        }
+        const scope = document.querySelector( sectionPanels[ phase ] ) ?? document;
+        try {
+            return scope.querySelector( slugifySelector( selector.trim() ) );
+        } catch {
+            return null;
+        }
+    };
 
     let lastAnnounced = 0;
     let announceTimer = null;
@@ -324,10 +346,11 @@ export const createRunSummary = ( { strings = {}, locale, counts, sectionPanels 
          * bin's count is the Failed badge's. The feed stays empty; nothing is running.
          * @param {Array<[string, ?object[]]>} phaseDescriptors - `[phase, descriptors]` pairs.
          * @param {number} countedFailed - The stored run's failed count.
-         * @param {(phase: string, selector: ?string) => ?Element} cardFor - The card a descriptor's selector names.
+         * @param {(phase: string, selector: ?string) => ?Element} [cardFor] - The card a descriptor's selector names.
+         *   Defaults to the lookup in the phase's `sectionPanels` entry, slugified as `applyResultToDom()` does.
          * @returns {void}
          */
-        fillFromStoredRun( phaseDescriptors, countedFailed, cardFor ) {
+        fillFromStoredRun( phaseDescriptors, countedFailed, cardFor = storedCard ) {
             if ( !failureBin ) {
                 return;
             }

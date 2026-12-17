@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test';
+import { installReplyingWebSocketStub, dropStubRoutes } from './websocket-stub';
 import { seedStoredRun, removeSeededRuns } from './storedRuns';
 
 // Clean up seeded run files so e2e fixtures don't pollute the real Past Runs dropdown.
 test.afterAll(removeSeededRuns);
+test.afterEach(dropStubRoutes);
 
 test('replays a stored resources run onto the dashboard', async ({ page, request }) => {
     // Seed a minimal resources run.
@@ -164,4 +166,45 @@ test('a second replay keeps none of the first replay\'s entries', async ({ page,
     await expect(page.locator('#failureBinCount')).toHaveText('1 failed');
     await expect(page.locator('#failureBinList')).toContainText('second run failure');
     await expect(page.locator('#failureBinList')).not.toContainText('first run failure');
+});
+
+test('a replay after a live run shows the stored run alone: an empty feed and only its failures', async ({ page, request }) => {
+    const file = await seedStoredRun(request, resourcesRunWithFailures(1, [
+        { selector: '.memorials-from-decrees.step-parses', message: 'seeded parse failure' },
+    ]));
+    await installReplyingWebSocketStub(page);
+    // The live run's first `parses` reply fails, so its bin has an entry the replay must not keep.
+    await page.addInitScript(() => {
+        type Frame = { type?: string; step?: string; status?: string; text?: string };
+        type StubCtor = new (url: string) => { deliver(frame: Frame): void };
+        const w = window as unknown as { WebSocket: StubCtor };
+        const Base = w.WebSocket;
+        let injected = false;
+        w.WebSocket = class extends Base {
+            deliver(frame: Frame): void {
+                if (!injected && frame.type === 'success' && frame.step === 'parses') {
+                    injected = true;
+                    super.deliver({ ...frame, type: 'error', status: 'fail', text: 'live run failure' });
+                    return;
+                }
+                super.deliver(frame);
+            }
+        } as StubCtor;
+    });
+    await page.goto('/resources.php');
+    const startBtn = page.locator('#startTestRunnerBtn');
+    await expect(startBtn).toBeEnabled({ timeout: 20000 });
+    await startBtn.click();
+    await expect(page.locator('#startTestRunnerBtnLbl')).toHaveText('Tests Complete', { timeout: 60000 });
+    await expect(page.locator('#runFeed > li')).toHaveCount(3);
+    await expect(page.locator('#failureBinList')).toContainText('live run failure');
+
+    await page.selectOption('#pastRunsSelect', file);
+    await expect(page.locator('#failedCount')).toHaveText('1');
+    await expect(page.locator('#failureBinCount')).toHaveText('1 failed');
+    await expect(page.locator('#runFeed > li')).toHaveCount(0);
+    await expect(page.locator('#failureBinList')).toContainText('seeded parse failure');
+    await expect(page.locator('#failureBinList')).not.toContainText('live run failure');
+    // The seeded run has one resource check and one source check, three steps each.
+    await expect(page.locator('#runProgressText')).toHaveText('6 / 6');
 });

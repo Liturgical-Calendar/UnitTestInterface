@@ -179,7 +179,7 @@ test('Resources at 390 px: the grid is closed, and once opened the page has no h
     await installReplyingWebSocketStub(page);
     await page.goto('/resources.php');
     await expect(page.locator('#startTestRunnerBtn')).toBeEnabled({ timeout: 20000 });
-    await expect(page.locator('#sourceDataTests .check-grid > div, .sourcedata-tests > div').first()).toBeAttached();
+    await expect(page.locator('.sourcedata-tests > div').first()).toBeAttached();
 
     await expect(page.locator('#allChecks')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Show all checks' })).toHaveAttribute('aria-expanded', 'false');
@@ -224,6 +224,8 @@ for (const container of ['.resourcedata-tests', '.sourcedata-tests']) {
             await panel.locator('xpath=preceding-sibling::h2//button').click();
         }
         await expect(panel).toBeVisible();
+        // Measure once the accordion's transition is over, not while it is still animating.
+        await expect(panel).not.toHaveClass(/\bcollapsing\b/);
 
         const rows = await page.evaluate((sel) => {
             const cells = [...document.querySelectorAll(`${sel} > div`)];
@@ -238,10 +240,16 @@ for (const container of ['.resourcedata-tests', '.sourcedata-tests']) {
         }, container);
         expect(rows.length).toBeGreaterThan(0);
         expect(rows.some((line) => line.length > 1)).toBe(true);
+        // The stub normalises every inventory item to three steps (e2e/websocket-stub.ts), so cells
+        // with mixed step counts are not exercised here.
         for (const line of rows) {
+            const longest = line.reduce((a, b) => (b.length > a.length ? b : a));
+            expect(longest.length).toBeGreaterThan(0);
             for (const ys of line) {
-                for (let i = 0; i < Math.min(ys.length, line[0].length); i++) {
-                    expect(Math.abs(ys[i] - line[0][i])).toBeLessThanOrEqual(1);
+                expect(ys.length).toBeGreaterThan(0);
+                expect(ys.length).toBe(longest.length);
+                for (let i = 0; i < longest.length; i++) {
+                    expect(Math.abs(ys[i] - longest[i])).toBeLessThanOrEqual(1);
                 }
             }
         }

@@ -279,6 +279,7 @@ body {
 
 /* The live feed: newest line on top, older ones fading as they move down. */
 .run-feed li {
+    overflow-wrap: anywhere;
     animation: run-feed-in 0.3s ease-out;
 }
 

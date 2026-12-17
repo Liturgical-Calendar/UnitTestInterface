@@ -67,7 +67,7 @@ if ($proxyEnabled) {
             calendarSelectLabel: <?php echo json_encode(_('Liturgical Calendar')); ?>,
 <?php
 // Only the script knows a count, so a plural string goes to it as one form per CLDR plural category
-// of this locale, each taken from ngettext() at a number in that category; index.js picks with
+// of this locale, each taken from ngettext() at a number in that category; runSummary.js picks with
 // Intl.PluralRules. A singular/plural pair would not do: Polish, Croatian and Slovak have one, few
 // and many for whole numbers. ICU sorts 0-199 into categories, which reaches every integer one.
 $pluralForms = static function (callable $forN) use ($i18n): array {
@@ -87,7 +87,7 @@ $pluralForms = static function (callable $forN) use ($i18n): array {
     return $forms;
 };
 ?>
-            // For assets/js/failureBin.js and the run summary in index.js. `%d` and `%1$s`/`%2$s` are
+            // For assets/js/failureBin.js and the run summary in runSummary.js. `%d` and `%1$s`/`%2$s` are
             // filled in by the script.
             failureBinStrings: <?php echo json_encode([
                 /* translators: %d: the number of failed steps */
