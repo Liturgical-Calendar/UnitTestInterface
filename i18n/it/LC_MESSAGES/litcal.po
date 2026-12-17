@@ -8,7 +8,7 @@ msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-17 16:27+0000\n"
-"PO-Revision-Date: 2026-08-29 11:05+0000\n"
+"PO-Revision-Date: 2026-12-17 16:35+0000\n"
 "Last-Translator: OpenAI <noreply-mt-openai@weblate.org>\n"
 "Language-Team: Italian <https://translate.johnromanodorazio.com/projects/"
 "liturgical-calendar/unit-test-interface/it/>\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 5.15.2\n"
+"X-Generator: Weblate 2026.8.1\n"
 
 #: components/login-modal.php:6
 msgid "Session Expiring"
@@ -215,30 +215,29 @@ msgstr "Tempo (%s):"
 
 #: index.php:175
 msgid "Test run progress"
-msgstr ""
+msgstr "Avanzamento dell’esecuzione di test"
 
 #. translators: %1$s: steps finished so far; %2$s: steps in the whole run
 #: index.php:181 layout/footer.php:105
 #, php-format
 msgid "%1$s / %2$s"
-msgstr ""
+msgstr "%1$s / %2$s"
 
 #. translators: %d: the number of failed steps
 #: index.php:193 layout/footer.php:93
-#, fuzzy, php-format
-#| msgid "Failed:"
+#, php-format
 msgid "%d failed"
 msgid_plural "%d failed"
-msgstr[0] "Falliti:"
-msgstr[1] "Falliti:"
+msgstr[0] "%d non riuscita"
+msgstr[1] "%d non riuscito"
 
 #: index.php:194
 msgid "Show failures"
-msgstr ""
+msgstr "Mostra guasti"
 
 #: index.php:201
 msgid "Show all checks"
-msgstr ""
+msgstr "Mostra tutti i controlli"
 
 #: index.php:204 index.php:210
 msgid "VALIDATE SOURCE DATA"
@@ -255,10 +254,8 @@ msgid "EXECUTE ACCURACY TESTS FOR SPECIFIC EVENTS"
 msgstr "ESEGUI TEST DI PRECISIONE PER EVENTI SPECIFICI"
 
 #: index.php:315
-#, fuzzy
-#| msgid "Failed:"
 msgid "Failures"
-msgstr "Falliti:"
+msgstr "Guasti"
 
 #: index.php:324 resources.php:235
 msgid "Loading…"
@@ -274,11 +271,11 @@ msgstr "Calendario Liturgico"
 
 #: layout/footer.php:94
 msgid "A reply from the server could not be read"
-msgstr ""
+msgstr "Impossibile leggere una risposta dal server"
 
 #: layout/footer.php:95
 msgid "No reply from the server"
-msgstr ""
+msgstr "Nessuna risposta dal server"
 
 #. translators: %d: the number of failures counted in a saved run that have no stored details
 #: layout/footer.php:99
@@ -286,25 +283,27 @@ msgstr ""
 msgid "%d more failure was counted in this run but not recorded"
 msgid_plural "%d more failures were counted in this run but not recorded"
 msgstr[0] ""
+"%d altro guasto è stato conteggiato in questa esecuzione ma non registrato"
 msgstr[1] ""
+"%d altri guasti sono stati conteggiati in questa esecuzione ma non registrati"
 
 #: layout/footer.php:101
 msgid "Show in grid"
-msgstr ""
+msgstr "Mostra nella griglia"
 
 #: layout/footer.php:102
 msgid "No failures."
-msgstr ""
+msgstr "Nessun guasto."
 
 #: layout/footer.php:103
 msgid "unknown"
-msgstr ""
+msgstr "sconosciuto"
 
 #. translators: what a screen reader hears during a run. %1$s: the progress, e.g. "3,412 / 5,060"; %2$s: the failed count, e.g. "4 failed"
 #: layout/footer.php:107
 #, php-format
 msgid "%1$s, %2$s"
-msgstr ""
+msgstr "%1$s, %2$s"
 
 #: layout/topnavbar.php:17
 msgid "Calendars"
