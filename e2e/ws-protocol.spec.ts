@@ -50,6 +50,35 @@ test('testAppliesToRite filters a rite-only scope and defaults an absent rite to
     expect(result.legacyUnderAmbrosian).toBe(false);
 });
 
+test('testAppliesToCalendar honours applies_to, excludes and the legacy filter', async ({ page }) => {
+    await load(page);
+    const result = await page.evaluate(async () => {
+        const { testAppliesToCalendar } = await import('/assets/js/wsProtocol.js' as any);
+        const rite = { category: 'ritecalendar', calendar: 'roman', nationalCalendar: null };
+        const poland = { category: 'nationalcalendar', calendar: 'PL', nationalCalendar: 'PL' };
+        const italy = { category: 'nationalcalendar', calendar: 'IT', nationalCalendar: 'IT' };
+        const krakow = { category: 'diocesancalendar', calendar: 'krakow_pl', nationalCalendar: 'PL' };
+        const roman = { applies_to: { rite: 'roman' } };
+        const notPoland = { applies_to: { rite: 'roman' }, excludes: { national_calendar: 'PL' } };
+        const notPolandLegacy = { applies_to: { rite: 'roman' }, filter: { national_calendar: 'PL' } };
+        const notKrakow = { applies_to: { rite: 'roman' }, excludes: { diocesan_calendars: ['krakow_pl'] } };
+        const italyOnly = { applies_to: { rite: 'roman', national_calendar: 'IT' } };
+        return {
+            romanEverywhere: [rite, poland, krakow].map(t => testAppliesToCalendar(roman, t)),
+            excludesPoland: [rite, poland, italy, krakow].map(t => testAppliesToCalendar(notPoland, t)),
+            legacyFilterPoland: [rite, poland, italy].map(t => testAppliesToCalendar(notPolandLegacy, t)),
+            excludesKrakow: [poland, krakow].map(t => testAppliesToCalendar(notKrakow, t)),
+            italyOnly: [rite, poland, italy].map(t => testAppliesToCalendar(italyOnly, t)),
+        };
+    });
+    expect(result.romanEverywhere).toEqual([true, true, true]);
+    // Excluding a nation also excludes its dioceses, as the legacy `filter` always did.
+    expect(result.excludesPoland).toEqual([true, false, true, false]);
+    expect(result.legacyFilterPoland).toEqual([true, false, true]);
+    expect(result.excludesKrakow).toEqual([true, false]);
+    expect(result.italyOnly).toEqual([false, false, true]);
+});
+
 test('inventoryIdsForCalendar composes the ids the API advertises', async ({ page }) => {
     await page.goto('/resources.php');
     const ids = await page.evaluate(async () => {

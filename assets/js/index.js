@@ -32,7 +32,7 @@ import {
     sendCancelRun,
     toCalendarIdentity,
     testAppliesToRite,
-    CALENDAR_SCOPE_KEYS,
+    testAppliesToCalendar,
     yearsForRite,
     fetchValidations,
     inventoryIdsForCalendar,
@@ -1951,64 +1951,6 @@ const appendAccordionItem = ( obj ) => {
 }
 
 /**
- * Function to determine if a unit test should be filtered out based on its `appliesTo` or `applies_to` property
- * @param {Object} unitTest - The unit test to check
- * @param {String} appliesToOrFilter - The property to check, either 'appliesTo' or 'applies_to', or 'filter'
- * @returns {Boolean} true if the unit test should be applied to the current national or diocesan calendar, false otherwise
- */
-const handleAppliesToOrFilter = ( unitTest, appliesToOrFilter ) => {
-    let shouldReturn = false;
-    // TODO: the following two variables are needed to handle the switch to the /tests schema
-    //      When the older schema is deprecated we can clean up and simplify this code
-    let appliesToProp = unitTest.hasOwnProperty( 'appliesTo' ) ? 'appliesTo' : 'applies_to';
-    let searchProp = appliesToOrFilter === 'appliesTo' ? appliesToProp : appliesToOrFilter;
-    let scope = unitTest[ searchProp ];
-    // Explicitly select the calendar-scope key present on this scope object, ignoring `rite`.
-    // A scope with no calendar-scope key (e.g. a rite-only `{ rite: "roman" }`) falls through the
-    // switch with no case matched, leaving shouldReturn at its default of false.
-    let prop = CALENDAR_SCOPE_KEYS.find( key => scope.hasOwnProperty( key ) );
-    switch ( prop ) {
-        case 'national_calendar':
-            if ( appliesToOrFilter === 'appliesTo' ) {
-                shouldReturn = ( currentNationalCalendar !== scope.national_calendar );
-            } else {
-                shouldReturn = ( currentNationalCalendar === scope.national_calendar );
-            }
-            break;
-        case 'national_calendars':
-            if ( appliesToOrFilter === 'appliesTo' ) {
-                shouldReturn = ( false === scope.national_calendars.includes( currentNationalCalendar ) );
-            } else {
-                shouldReturn = ( scope.national_calendars.includes( currentNationalCalendar ) );
-            }
-            break;
-        case 'diocesan_calendar':
-            if ( currentCalendarCategory === 'diocesancalendar' ) {
-                if ( appliesToOrFilter === 'appliesTo' ) {
-                    shouldReturn = ( currentSelectedCalendar !== scope.diocesan_calendar );
-                } else {
-                    shouldReturn = ( currentSelectedCalendar === scope.diocesan_calendar );
-                }
-            } else {
-                shouldReturn = appliesToOrFilter === 'appliesTo' ? true : false;
-            }
-            break;
-        case 'diocesan_calendars':
-            if ( currentCalendarCategory === 'diocesancalendar' ) {
-                if ( appliesToOrFilter === 'appliesTo' ) {
-                    shouldReturn = ( false === scope.diocesan_calendars.includes( currentSelectedCalendar ) );
-                } else {
-                    shouldReturn = ( scope.diocesan_calendars.includes( currentSelectedCalendar ) );
-                }
-            } else {
-                shouldReturn = appliesToOrFilter === 'appliesTo' ? true : false;
-            }
-            break;
-    }
-    return shouldReturn;
-}
-
-/**
  * Sets up the page by populating the calendar select list and setting up
  * the calendar data tests.
  *
@@ -2238,20 +2180,13 @@ const setupPage = () => {
         if ( false === testAppliesToRite( unitTest, currentRite ) ) {
             return;
         }
-        if ( unitTest.hasOwnProperty( 'appliesTo' ) ) {
-            if ( true === handleAppliesToOrFilter( unitTest, 'appliesTo' ) ) {
-                return;
-            }
-        }
-        else if ( unitTest.hasOwnProperty( 'applies_to' ) ) {
-            if ( true === handleAppliesToOrFilter( unitTest, 'appliesTo' ) ) {
-                return;
-            }
-        }
-        if ( unitTest.hasOwnProperty( 'filter' ) ) {
-            if ( true === handleAppliesToOrFilter( unitTest, 'filter' ) ) {
-                return;
-            }
+        const target = {
+            category: currentCalendarCategory,
+            calendar: currentSelectedCalendar,
+            nationalCalendar: currentNationalCalendar
+        };
+        if ( false === testAppliesToCalendar( unitTest, target ) ) {
+            return;
         }
         renderedUnitTests.push( unitTest );
         SpecificUnitTestCategories.push( { "test": unitTest.name } );
