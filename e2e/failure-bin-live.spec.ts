@@ -48,7 +48,7 @@ const runToCompletion = async (page: Page): Promise<void> => {
 };
 
 const binCount = async (page: Page): Promise<number> => {
-    const text = (await page.locator('#failureBinButton [aria-live]').textContent()) ?? '';
+    const text = (await page.locator('#failureBinCount').textContent()) ?? '';
     return Number(/(\d+)/.exec(text)?.[1] ?? 'NaN');
 };
 
@@ -157,4 +157,21 @@ test('rejected requests put one entry per red card in the bin, matching #failedC
     await expect(group).toHaveCount(1);
     await expect(group.getByRole('link', { name: 'Show in grid' })).toHaveCount(red);
     await expect(group).toContainText('stub rejects this message');
+});
+
+test('the bin count is not a live region; the throttled announcement carries it at the end of a run', async ({ page }) => {
+    await installReplyingWebSocketStub(page);
+    await injectFailuresOnce(page);
+    await page.goto('/index.php');
+    await runToCompletion(page);
+
+    // Rewritten on every failure, so announcing it directly would queue one announcement per failure.
+    await expect(page.locator('#failureBinButton [aria-live]')).toHaveCount(0);
+    await expect(page.locator('#failureBinCount')).toHaveText('2 failed');
+
+    // The throttled region catches up within its interval and ends on the final figures.
+    const progress = (await page.locator('#runProgressText').textContent()) ?? '';
+    const announce = page.locator('#runProgressAnnounce');
+    await expect(announce).toHaveAttribute('aria-live', 'polite');
+    await expect(announce).toHaveText(`${progress}, 2 failed`, { timeout: 10000 });
 });

@@ -45,15 +45,18 @@ export function describeCard( card ) {
 }
 
 /**
- * @param {{ button: Element, list: Element, strings: FailureBinStrings }} options
+ * @param {{ button: Element, list: Element, strings: FailureBinStrings, countElement?: ?Element }} options
+ *   `countElement` is where the count text goes. Given, it is used as it is, with no `aria-live`
+ *   added, for a page that announces the count itself (throttled); omitted, the button's
+ *   `[aria-live]` element is used, or a polite one is created in it.
  * @returns {FailureBin}
  */
-export function createFailureBin( { button, list, strings } ) {
+export function createFailureBin( { button, list, strings, countElement = null } ) {
     /** @type {Map<string, HTMLElement>} section -> its container, in first-seen order */
     const groups = new Map();
     let total = 0;
 
-    let countEl = button.querySelector( '[aria-live]' );
+    let countEl = countElement ?? button.querySelector( '[aria-live]' );
     if ( !countEl ) {
         countEl = document.createElement( 'span' );
         countEl.setAttribute( 'aria-live', 'polite' );

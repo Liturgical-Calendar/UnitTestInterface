@@ -91,6 +91,7 @@ const binStrings = {
     empty: 'No failures.',
     unknown: 'unknown',
     progress: '%1$s / %2$s',
+    announce: '%1$s, %2$s',
     ...failureBinStrings
 };
 
@@ -710,7 +711,9 @@ let currentRunToken = null;
 const failureBin = ( () => {
     const button = document.querySelector( '#failureBinButton' );
     const list = document.querySelector( '#failureBinList' );
-    return button && list ? createFailureBin( { button, list, strings: binStrings } ) : null;
+    // The count is announced through the throttled #runProgressAnnounce, not from the button.
+    const countElement = document.querySelector( '#failureBinCount' );
+    return button && list ? createFailureBin( { button, list, strings: binStrings, countElement } ) : null;
 } )();
 
 // A bottom sheet on a phone, a side panel from `md` up, so the bar stays in view either way.
@@ -783,7 +786,9 @@ const renderProgress = () => {
     const announce = () => {
         lastAnnounced = Date.now();
         announceTimer = null;
-        updateText( 'runProgressAnnounce', document.querySelector( '#runProgressText' )?.textContent ?? '' );
+        updateText( 'runProgressAnnounce', binStrings.announce
+            .replace( '%1$s', document.querySelector( '#runProgressText' )?.textContent ?? '' )
+            .replace( '%2$s', binStrings.failed.replace( '%d', numberFormat.format( failedTests ) ) ) );
     };
     if ( null !== announceTimer ) {
         return;
@@ -836,6 +841,17 @@ const noteResult = ( passed, entry ) => {
  * @returns {{ card: ?Element, section: string, item: string, step: string }}
  */
 const labelsForFrame = ( responseData ) => {
+    try {
+        return cardLabelsForFrame( responseData );
+    } catch ( error ) {
+        // Never let a label lookup cost the count its entry: fall back to "unknown".
+        console.error( 'Could not resolve the card for a frame.', error, responseData );
+        return { card: null, section: sectionLabelFor( binPhaseForState() ), item: binStrings.unknown, step: binStrings.unknown };
+    }
+};
+
+/** @see labelsForFrame, which guards this. */
+const cardLabelsForFrame = ( responseData ) => {
     // The runner registered the card under its container; the phase's panel is the same scope, so
     // a selector suffix cannot resolve to a look-alike card in another section.
     const phase = binPhaseForState();
@@ -1419,8 +1435,10 @@ const handleWebSocketMessage = ( e ) => {
             // See the matching comment on the success branch above: `selectorFor()` can still
             // legitimately return null, and that is recorded as `selector: null`.
             resultCollector.record( phaseForState(), responseData, phaseRunner.selectorFor( responseData.requestId, responseData.step ) ?? null );
+            // Labels before the counter, so nothing between the two can count a failure without its entry.
+            const failure = { phase: binPhaseForState(), ...labelsForFrame( responseData ), message: responseData.text ?? '' };
             updateText('failedCount', ++failedTests);
-            noteResult( false, { phase: binPhaseForState(), ...labelsForFrame( responseData ), message: responseData.text ?? '' } );
+            noteResult( false, failure );
             switch ( currentState ) {
                 case TestState.ExecutingValidations: {
                     updateText('failedSourceDataTestsCount', ++failedSourceDataTests);

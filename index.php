@@ -181,13 +181,14 @@ include_once('layout/head.php');
                         echo sprintf(_('%1$s / %2$s'), '0', '0');
                     ?></span>
                 </div>
-                <!-- The bar's own attributes change on every frame; this is what a screen reader hears, and
-                     index.js writes it at most every few seconds so it is not flooded. -->
+                <!-- The bar's attributes and the bin's count change on every frame, so neither is a live region;
+                     this is what a screen reader hears (progress and failed count), and index.js writes it at
+                     most every few seconds so it is not flooded. -->
                 <span id="runProgressAnnounce" class="visually-hidden" aria-live="polite"></span>
                 <div class="d-flex flex-wrap align-items-start gap-3">
                     <button id="failureBinButton" type="button" class="btn btn-secondary"
                         data-bs-toggle="offcanvas" data-bs-target="#failureBinPanel" aria-controls="failureBinPanel"
-                    ><i class="fas fa-circle-xmark fa-fw" aria-hidden="true"></i> <span aria-live="polite"><?php
+                    ><i class="fas fa-circle-xmark fa-fw" aria-hidden="true"></i> <span id="failureBinCount"><?php
                         echo sprintf(_('%d failed'), 0);
                     ?></span></button>
                     <ul id="runFeed" class="run-feed list-unstyled small mb-0" aria-hidden="true"></ul>

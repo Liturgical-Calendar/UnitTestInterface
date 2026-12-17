@@ -78,6 +78,8 @@ if ($proxyEnabled) {
                 'unknown'    => _('unknown'),
                 /* translators: %1$s: steps finished so far; %2$s: steps in the whole run */
                 'progress'   => _('%1$s / %2$s'),
+                /* translators: what a screen reader hears during a run. %1$s: the progress, e.g. "3,412 / 5,060"; %2$s: the failed count, e.g. "4 failed" */
+                'announce'   => _('%1$s, %2$s'),
             ]); ?>,
             isAuthenticated: <?php echo isset($isAuthenticated) ? ($isAuthenticated ? 'true' : 'false') : 'false'; ?>,
             oidcEnabled: <?php echo isset($oidcEnabled) ? ($oidcEnabled ? 'true' : 'false') : 'false'; ?>,
