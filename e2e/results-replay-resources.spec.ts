@@ -64,3 +64,104 @@ test('replays a stored resources run onto the dashboard', async ({ page, request
     await expect(page.locator('.calendars-path.step-exists')).toHaveClass(/bg-success/);
     await expect(page.locator('#startTestRunnerBtn')).toBeDisabled();
 });
+
+/** A stored resources run: `counted` failures in `counts`, of which only `recorded` have descriptors. */
+const resourcesRunWithFailures = (
+    counted: number,
+    recorded: { selector: string | null; message: string }[],
+    phase: 'apiPathResults' | 'sourceDataResults' = 'sourceDataResults',
+) => ({
+    schemaVersion: 1,
+    runType: 'resources',
+    duration: 1500,
+    counts: { successful: 1, failed: counted },
+    timings: { apiPath: 800, sourceData: 700 },
+    scaffold: {
+        resourceDataChecks: [
+            { validate: 'calendars-path', sourceFile: 'http://localhost:8001/calendars', category: 'resourceDataCheck' }
+        ],
+        sourceDataChecks: [
+            { validate: 'memorials-from-decrees', sourceFile: 'jsondata/sourcedata/decrees/decrees.json', category: 'sourceDataCheck' }
+        ],
+    },
+    apiPathResults: [
+        { id: '.calendars-path.step-exists', selector: '.calendars-path.step-exists', status: 'success', message: null, test: null },
+        ...(phase === 'apiPathResults' ? recorded.map((r) => ({ id: r.selector, selector: r.selector, status: 'error', message: r.message, test: null })) : []),
+    ],
+    sourceDataResults: phase === 'sourceDataResults'
+        ? recorded.map((r) => ({ id: r.selector, selector: r.selector, status: 'error', message: r.message, test: null }))
+        : [],
+});
+
+const replayResources = async (page: import('@playwright/test').Page, file: string): Promise<void> => {
+    await page.goto('/resources.php');
+    await page.waitForSelector('#pastRunsSelect');
+    await page.waitForSelector('.sourcedata-tests > div');
+    await page.selectOption('#pastRunsSelect', file);
+};
+
+test('a replayed resources run lists its two stored failures and draws the bar full', async ({ page, request }) => {
+    const file = await seedStoredRun(request, resourcesRunWithFailures(2, [
+        { selector: '.memorials-from-decrees.step-parses', message: 'seeded parse failure' },
+        { selector: '.memorials-from-decrees.step-validates', message: 'seeded validate failure' },
+    ]));
+    await replayResources(page, file);
+
+    await expect(page.locator('#failedCount')).toHaveText('2');
+    await expect(page.locator('#failureBinCount')).toHaveText('2 failed');
+    await expect(page.locator('#failureBinButton')).toHaveClass(/btn-danger/);
+    const list = page.locator('#failureBinList');
+    await expect(list).toContainText('seeded parse failure');
+    await expect(list).toContainText('seeded validate failure');
+    await expect(list.locator('a', { hasText: 'Show in grid' })).toHaveCount(2);
+    await expect(page.locator('#runProgressText')).toHaveText('6 / 6');
+    await expect(page.locator('#runProgress')).toHaveAttribute('aria-valuenow', '6');
+    await expect(page.locator('#runProgress')).toHaveAttribute('aria-valuemax', '6');
+    await expect(page.locator('#runFeed > li')).toHaveCount(0);
+});
+
+test('a replayed resources run with unrecorded failures shows the "N more" entry and its bin equals #failedCount', async ({ page, request }) => {
+    const file = await seedStoredRun(request, resourcesRunWithFailures(4, [
+        { selector: '.memorials-from-decrees.step-parses', message: 'seeded parse failure' },
+        { selector: null, message: 'seeded cardless failure' },
+    ]));
+    await replayResources(page, file);
+
+    await expect(page.locator('#failedCount')).toHaveText('4');
+    const failedCount = (await page.locator('#failedCount').textContent())?.trim();
+    await expect(page.locator('#failureBinCount')).toHaveText(`${failedCount} failed`);
+    const list = page.locator('#failureBinList');
+    await expect(list).toContainText('seeded cardless failure');
+    await expect(list).toContainText('2 more failures were counted in this run but not recorded');
+});
+
+test('returning to Live empties the resources bin and feed', async ({ page, request }) => {
+    const file = await seedStoredRun(request, resourcesRunWithFailures(3, [
+        { selector: '.memorials-from-decrees.step-parses', message: 'seeded parse failure' },
+    ]));
+    await replayResources(page, file);
+    await expect(page.locator('#failureBinCount')).toHaveText('3 failed');
+
+    await page.selectOption('#pastRunsSelect', '');
+    await expect(page.locator('#failedCount')).toHaveText('0');
+    await expect(page.locator('#failureBinCount')).toHaveText('0 failed');
+    await expect(page.locator('#failureBinButton')).toHaveClass(/btn-secondary/);
+    await expect(page.locator('#failureBinList')).not.toContainText('seeded parse failure');
+    await expect(page.locator('#failureBinList')).toContainText('No failures.');
+    await expect(page.locator('#runFeed > li')).toHaveCount(0);
+});
+
+test('a second replay keeps none of the first replay\'s entries', async ({ page, request }) => {
+    const first = await seedStoredRun(request, resourcesRunWithFailures(1, [
+        { selector: '.memorials-from-decrees.step-parses', message: 'first run failure' },
+    ]));
+    const second = await seedStoredRun(request, resourcesRunWithFailures(1, [
+        { selector: '.calendars-path.step-exists', message: 'second run failure' },
+    ], 'apiPathResults'));
+    await replayResources(page, first);
+    await expect(page.locator('#failureBinList')).toContainText('first run failure');
+    await page.selectOption('#pastRunsSelect', second);
+    await expect(page.locator('#failureBinCount')).toHaveText('1 failed');
+    await expect(page.locator('#failureBinList')).toContainText('second run failure');
+    await expect(page.locator('#failureBinList')).not.toContainText('first run failure');
+});

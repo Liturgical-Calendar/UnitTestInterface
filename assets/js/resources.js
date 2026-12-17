@@ -14,7 +14,8 @@ import {
     safeToastShow,
     updateText,
     slugify,
-    escapeHtmlAttr
+    escapeHtmlAttr,
+    slugifySelector
 } from './common.js';
 
 import {
@@ -1819,8 +1820,29 @@ const syncControlsToStoredRun = ( run ) => {
     }
 };
 
+/**
+ * The card a stored descriptor's selector names, in its phase's panel, or null.
+ * Slugified as `applyResultToDom()` does when it paints the same descriptor.
+ * @param {string} phase
+ * @param {?string} selector
+ * @returns {?Element}
+ */
+const storedCard = ( phase, selector ) => {
+    if ( typeof selector !== 'string' || '' === selector.trim() ) {
+        return null;
+    }
+    const scope = document.querySelector( SECTION_PANEL[ phase ] ) ?? document;
+    try {
+        return scope.querySelector( slugifySelector( selector.trim() ) );
+    } catch {
+        return null;
+    }
+};
+
 const replayResourcesRun = async ( file ) => {
     const run = await fetchRunDetail( file );
+    // Before anything is rebuilt: a replay that throws part-way must not keep a live run's bin.
+    runSummary.reset();
     syncControlsToStoredRun( run );
     buildScaffolding({
         // `sourceFile` is the URL the stored run actually checked, and it is the only source for it:
@@ -1843,6 +1865,16 @@ const replayResourcesRun = async ( file ) => {
     updateText('total-time', MsToTimeString( run.duration ));
     updateText('totalResourceDataTestsTime', MsToTimeString( run.timings.apiPath ));
     updateText('totalSourceDataTestsTime', MsToTimeString( run.timings.sourceData ));
+    runSummary.fillFromStoredRun( [
+        [ 'apiPath', run.apiPathResults ],
+        [ 'sourceData', run.sourceDataResults ]
+    ], run.counts?.failed, storedCard );
+    // The module totals mirror #successfulCount / #failedCount, as in a live run, so the
+    // announcement names the stored failed count. Live view zeroes them again (resetTestUI).
+    successfulTests = run.counts.successful;
+    failedTests = run.counts.failed;
+    runSummary.renderProgress( { complete: true } );
+    announceNow();
 };
 
 /**
