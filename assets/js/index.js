@@ -815,16 +815,27 @@ document.addEventListener( 'failurebin:showcard', ( e ) => {
         pending.push( whenOwnEvent( panel, 'hidden.bs.offcanvas' ) );
         offcanvas.hide();
     }
+    // A section mid-transition carries `collapsing` instead of `collapse` (Bootstrap 5.3), and
+    // `show()` on it is ignored, so it is let finish first and opened after, if it ended closed.
     const closed = [];
     for ( let el = card.parentElement; el; el = el.parentElement ) {
-        if ( el.classList.contains( 'collapse' ) && !el.classList.contains( 'show' ) ) {
+        const settledClosed = el.classList.contains( 'collapse' ) && !el.classList.contains( 'show' );
+        if ( settledClosed || el.classList.contains( 'collapsing' ) ) {
             closed.unshift( el );
         }
     }
-    closed.forEach( el => {
-        pending.push( whenOwnEvent( el, 'shown.bs.collapse' ) );
-        bootstrap.Collapse.getOrCreateInstance( el, { toggle: false } ).show();
-    } );
+    const openSection = async ( el ) => {
+        if ( el.classList.contains( 'collapsing' ) ) {
+            await Promise.race( [ whenOwnEvent( el, 'shown.bs.collapse' ), whenOwnEvent( el, 'hidden.bs.collapse' ) ] );
+        }
+        if ( !el.classList.contains( 'show' ) ) {
+            const shown = whenOwnEvent( el, 'shown.bs.collapse' );
+            bootstrap.Collapse.getOrCreateInstance( el, { toggle: false } ).show();
+            await shown;
+        }
+    };
+    // Outermost first: an inner section can't open while the one around it is still closing.
+    pending.push( closed.reduce( ( chain, el ) => chain.then( () => openSection( el ) ), Promise.resolve() ) );
     // Bootstrap gives focus back to the bin's button on `hidden.bs.offcanvas`, before this runs, so
     // focusing the card here is what sticks.
     Promise.all( pending ).then( () => {
@@ -844,6 +855,24 @@ document.addEventListener( 'failurebin:showcard', ( e ) => {
         }, 2000 );
     } );
 } );
+
+/**
+ * A failure frame the page made up for a card (a rejected request, a step the server never answered)
+ * names no test, so a saved run would store `test: null` and its replay could not credit the
+ * failure to the test's own counter. In the unit-test phase the test is the accordion item around
+ * the card; its name goes in the frame's `test`, which the result collector already reads.
+ *
+ * @param {Object} frame
+ * @param {?Element} card
+ * @returns {Object}
+ */
+const withTestName = ( frame, card ) => {
+    if ( currentState !== TestState.SpecificUnitTests || frame.target?.id || frame.test ) {
+        return frame;
+    }
+    const testName = card?.closest( '#specificUnitTestsAccordion > .accordion-item' )?.dataset.itemLabel;
+    return testName ? { ...frame, test: testName } : frame;
+};
 
 /** The bin's phase key for `currentState`. Not {@link phaseForState}: that one is the stored format's. */
 const binPhaseForState = () => {
@@ -1105,7 +1134,7 @@ const phaseRunner = createPhaseRunner( {
     // text — plus, in the unit-test phase, the per-test accordion counter that only an attributed
     // failure can reach.
     onAttributedFailure: ( frame, selector, card ) => {
-        resultCollector.record( phaseForState(), frame, selector );
+        resultCollector.record( phaseForState(), withTestName( frame, card ), selector );
         countFailure();
         noteResult( false, { phase: binPhaseForState(), ...describeCard( card ), message: frame.text ?? '', card } );
         if ( currentState === TestState.SpecificUnitTests ) {
@@ -1115,7 +1144,7 @@ const phaseRunner = createPhaseRunner( {
     // One card the watchdog gave up on, already painted red with "No reply from the server": counted
     // and recorded as an attributed failure, with its own carded entry rather than a card-less one.
     onAbandonedCard: ( card, selector ) => {
-        resultCollector.record( phaseForState(), { type: 'error', text: binStrings.noReply }, selector );
+        resultCollector.record( phaseForState(), withTestName( { type: 'error', text: binStrings.noReply }, card ), selector );
         countFailure();
         noteResult( false, { phase: binPhaseForState(), ...describeCard( card ), message: binStrings.noReply, card } );
         if ( currentState === TestState.SpecificUnitTests ) {

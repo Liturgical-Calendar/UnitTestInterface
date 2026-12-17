@@ -281,3 +281,21 @@ test('the bin button says it opens the list of failures', async ({ page }) => {
     await expect(button).toHaveAttribute('aria-haspopup', 'dialog');
     await expect(page.getByRole('button', { name: /^0 failed\s*Show failures$/ })).toHaveCount(1);
 });
+
+test('a rejected unit-test request is saved under its test name, so a replay can credit the test', async ({ page }) => {
+    // A rejection names no test; without the name the saved run stores `test: null` for each card.
+    await installReplyingWebSocketStub(page, { rejectActions: ['runTest'] });
+    await page.goto('/index.php');
+    const saved = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/results.php'), { timeout: 90000 });
+    await runToCompletion(page);
+
+    const payload = (await saved).postDataJSON() as { unitTestResults: { status: string; test: string | null }[] };
+    const failed = payload.unitTestResults.filter(r => r.status === 'error');
+    expect(failed.length).toBeGreaterThan(0);
+    const names = await page.locator('#specificUnitTestsAccordion > .accordion-item').evaluateAll(
+        items => items.map(item => (item as HTMLElement).dataset.itemLabel)
+    );
+    for (const result of failed) {
+        expect(names).toContain(result.test);
+    }
+});
