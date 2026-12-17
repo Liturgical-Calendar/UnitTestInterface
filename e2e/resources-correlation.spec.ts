@@ -456,3 +456,42 @@ test('a frame arriving after its phase was given up on paints nothing (#64)', as
     expect(await page.locator('.resourcedata-tests .card.bg-danger').count()).toBe(paintedBefore);
     expect(await page.locator('.resourcedata-tests .card.bg-info').count()).toBe(greyBefore);
 });
+
+test('a late reply to a request already given up on moves no counter (#106)', async ({ page }) => {
+    await installReplyingWebSocketStub(page, { stopAfterStep: 'exists' });
+    await page.goto('/resources.php');
+
+    const startBtn = page.locator('#startTestRunnerBtn');
+    await expect(startBtn).toBeEnabled({ timeout: 20000 });
+    await startBtn.click();
+    await expect.poll(async () => page.locator('.resourcedata-tests .card.bg-success').count(), { timeout: 20000 })
+        .toBeGreaterThan(0);
+    await page.waitForTimeout(200);
+
+    const request = (await sentFrames(page))
+        .map((raw) => JSON.parse(raw) as Record<string, unknown>)
+        .find((message) => message.action === 'executeValidation');
+    expect(request).toBeDefined();
+
+    await giveUpNow(page);
+    const failedBefore = await counterValue(page, 'failedCount');
+    const successfulBefore = await counterValue(page, 'successfulCount');
+
+    for (const type of ['error', 'success']) {
+        await deliverLateFrame(page, {
+            type,
+            text: 'late answer from a recovered server',
+            target: { id: 'late' },
+            step: 'parses',
+            status: 'error' === type ? 'fail' : 'pass',
+            runToken: request?.runToken,
+            runId: request?.runToken,
+            requestId: request?.requestId,
+        });
+    }
+    await page.waitForTimeout(300);
+
+    // The give-up already booked these steps; a late answer is a diagnostic, not a result.
+    expect(await counterValue(page, 'failedCount')).toBe(failedBefore);
+    expect(await counterValue(page, 'successfulCount')).toBe(successfulBefore);
+});
