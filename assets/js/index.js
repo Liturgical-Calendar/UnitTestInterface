@@ -15,6 +15,7 @@ import {
     selectExistingValue,
     updateText,
     slugify,
+    slugifySelector,
 } from './common.js';
 
 import {
@@ -766,15 +767,17 @@ let announceTimer = null;
 /**
  * Bring the bar up to date with the totals. Clamped to the card count: an unreadable frame is a
  * failure with no card, so the totals can exceed the cards by the number of those.
+ * @param {{ complete?: boolean }} [options] - `complete` draws the bar full, for a saved run, which
+ *   is finished whatever its stored counts add up to.
  * @returns {void}
  */
-const renderProgress = () => {
+const renderProgress = ( { complete = false } = {} ) => {
     const bar = document.querySelector( '#runProgress' );
     if ( !bar ) {
         return;
     }
     const total = Number( document.querySelector( '#total-tests-count' )?.textContent ) || 0;
-    const done = Math.min( successfulTests + failedTests, total );
+    const done = complete ? total : Math.min( successfulTests + failedTests, total );
     const text = binStrings.progress.replace( '%1$s', numberFormat.format( done ) ).replace( '%2$s', numberFormat.format( total ) );
     bar.setAttribute( 'aria-valuenow', String( done ) );
     bar.setAttribute( 'aria-valuemax', String( total ) );
@@ -2601,7 +2604,63 @@ const replayCalendarsRun = async ( file ) => {
     updateText('totalSourceDataTestsTime', MsToTimeString( run.timings.sourceData ));
     updateText('totalCalendarDataTestsTime', MsToTimeString( run.timings.calendarData ));
     updateText('totalUnitTestsTime', MsToTimeString( run.timings.unitTests ));
+    fillBinFromStoredRun( run );
+    // The module totals mirror #successfulCount / #failedCount, as they do in a live run, so the
+    // announcement names the stored failed count. Live view zeroes them again (resetTestUI).
+    successfulTests = run.counts.successful;
+    failedTests = run.counts.failed;
+    renderProgress( { complete: true } );
     initInfoTooltips();
+};
+
+/**
+ * Fill the bin from a stored run: one entry per stored failure descriptor, then one for whatever
+ * `counts.failed` counted beyond them (cardless and watchdog failures were never stored), so the
+ * bin's count is the Failed badge's. The feed stays empty; nothing is running.
+ * @param {object} run The stored run envelope, as returned by `fetchRunDetail()`.
+ * @returns {void}
+ */
+const fillBinFromStoredRun = ( run ) => {
+    if ( !failureBin ) {
+        return;
+    }
+    failureBin.reset();
+    const phases = [
+        [ 'sourceData', run.sourceDataResults ],
+        [ 'calendarData', run.calendarDataResults ],
+        [ 'unitTests', run.unitTestResults ]
+    ];
+    let recorded = 0;
+    phases.forEach( ( [ phase, descriptors ] ) => {
+        ( descriptors ?? [] ).filter( ( d ) => d.status !== 'success' ).forEach( ( d ) => {
+            recorded += 1;
+            const card = storedCard( phase, d.selector );
+            const labels = card
+                ? describeCard( card )
+                : { section: sectionLabelFor( phase ), item: binStrings.unknown, step: binStrings.unknown };
+            failureBin.add( { phase, ...labels, message: d.message ?? '', card } );
+        } );
+    } );
+    failureBin.addUnrecorded( ( Number( run.counts?.failed ) || 0 ) - recorded );
+};
+
+/**
+ * The card a stored descriptor's selector names, in its phase's panel, or null.
+ * Slugified as `applyResultToDom()` does when it paints the same descriptor.
+ * @param {string} phase
+ * @param {?string} selector
+ * @returns {?Element}
+ */
+const storedCard = ( phase, selector ) => {
+    if ( typeof selector !== 'string' || '' === selector.trim() ) {
+        return null;
+    }
+    const scope = document.querySelector( SECTION_PANEL[ phase ] ) ?? document;
+    try {
+        return scope.querySelector( slugifySelector( selector.trim() ) );
+    } catch {
+        return null;
+    }
 };
 
 /**

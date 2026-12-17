@@ -107,7 +107,7 @@ export function createFailureBin( { button, list, strings, countElement = null }
         message.className = 'text-wrap mb-1';
         message.style.whiteSpace = 'pre-wrap';
         message.style.overflowWrap = 'anywhere';
-        message.textContent = entry.message;
+        message.textContent = entry.message ?? '';
         row.append( message );
 
         if ( entry.card ) {
@@ -131,7 +131,16 @@ export function createFailureBin( { button, list, strings, countElement = null }
             refresh();
         },
         addUnrecorded( n ) {
-            render( { phase: null, section: '', item: '', step: '', message: strings.unrecorded.replace( '%d', String( n ) ), card: null } );
+            // Anything but a positive count would make the total disagree with the Failed badge.
+            if ( 'number' !== typeof n || !Number.isFinite( n ) || n <= 0 ) {
+                return;
+            }
+            // The message alone: these failures have no section, item or step to name.
+            const row = document.createElement( 'p' );
+            row.className = 'mb-2 fst-italic';
+            row.dataset.unrecorded = String( n );
+            row.textContent = strings.unrecorded.replace( '%d', String( n ) );
+            list.append( row );
             total += n;
             refresh();
         },

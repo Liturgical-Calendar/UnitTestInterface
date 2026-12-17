@@ -160,3 +160,24 @@ test('"Show in grid" appears only with a card and dispatches failurebin:showcard
     expect(r.links).toBe(1);
     expect(r.same).toBe(true);
 });
+
+test('addUnrecorded ignores zero, negative and non-numeric counts', async ({ page }) => {
+    const r = await run(page, 'bin.addUnrecorded(0); bin.addUnrecorded(-2); bin.addUnrecorded(NaN); bin.addUnrecorded("3");');
+    expect(r.count).toBe(0);
+    expect(r.text).toContain('0 failed');
+    expect(r.list).not.toContain('not recorded');
+    expect(r.list).toContain('Nothing failed');
+});
+
+test('the unrecorded entry is its message alone, under no section heading', async ({ page }) => {
+    const r = await run(page, 'bin.addUnrecorded(2);');
+    expect(r.groups).toBe(0);
+    expect(r.list).not.toContain('unknown');
+    expect(r.list.trim()).toBe('2 not recorded');
+});
+
+test('an entry with no message renders an empty message, not "undefined"', async ({ page }) => {
+    const r = await run(page, 'const e = entry("A","x"); delete e.message; bin.add(e);');
+    expect(r.list).not.toContain('undefined');
+    expect(r.count).toBe(1);
+});
