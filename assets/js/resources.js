@@ -41,11 +41,9 @@ import {
 } from './wsProtocol.js';
 
 import { createPhaseRunner } from './wsRunner.js';
-import { openAllChecksFromMd } from './runSummary.js';
+import { describeCard } from './failureBin.js';
+import { createRunSummary, installShowInGrid } from './runSummary.js';
 import { createWebSocketClient } from './wsClient.js';
-
-// "Show all checks" starts open from `md` up; the markup is server-rendered, so it can be set now.
-openAllChecksFromMd();
 
 // `@liturgical-calendar/components-js` is deliberately NOT imported statically here. A static
 // top-level `import … from` specifier that fails to resolve (CDN outage, blocked host in
@@ -64,6 +62,7 @@ const resultCollector = createResultCollector();
 const {
     locale, API_PROTOCOL, API_PORT, API_HOST, API_BASE_PATH, API_PROXY_BASE, APP_ENV,
     riteSelectLabel: riteSelectLabelText = 'Liturgical Rite',
+    failureBinStrings = {},
 } = window.LitCalConfig;
 
 /**
@@ -611,6 +610,7 @@ const handleWebSocketMessage = ( e ) => {
             phaseRunner.paintResult( responseData );
             resultCollector.record( phaseForState(), responseData, phaseRunner.selectorFor( responseData.requestId, responseData.step ) );
             updateText('successfulCount', ++successfulTests);
+            noteResult( true, labelsForFrame( responseData ) );
             switch( currentState ) {
                 case TestState.ExecutingResourceValidations:
                     updateText('successfulResourceDataTestsCount', ++successfulResourceDataTests);
@@ -623,22 +623,19 @@ const handleWebSocketMessage = ( e ) => {
         else if ( responseData.type === "error" ) {
             phaseRunner.paintResult( responseData );
             resultCollector.record( phaseForState(), responseData, phaseRunner.selectorFor( responseData.requestId, responseData.step ) );
-            updateText('failedCount', ++failedTests);
-            switch( currentState ) {
-                case TestState.ExecutingResourceValidations:
-                    updateText('failedResourceDataTestsCount', ++failedResourceDataTests);
-                    break;
-                case TestState.ExecutingSourceValidations:
-                    updateText('failedSourceDataTestsCount', ++failedSourceDataTests);
-                    break;
-            }
+            // Labels before the counter, so nothing between the two can count a failure without its entry.
+            const failure = { phase: binPhaseForState(), ...labelsForFrame( responseData ), message: responseData.text ?? '' };
+            countFailure();
+            noteResult( false, failure );
         }
         else {
             // `echobot` is what the server returns for a malformed or unrecognised message.
             // Silently ignoring it (while still advancing the state machine below) is how a
             // protocol error used to disappear from the UI entirely.
             console.error( `Unexpected response type "${responseData.type}" — treating as a failure.`, responseData );
-            countUnattributableFailure();
+            // An `echobot` says why it refused; that reason is what the bin should show.
+            const serverText = 'string' === typeof responseData.text ? responseData.text.trim() : '';
+            countUnattributableFailure( serverText || undefined );
         }
     } catch ( handlerError ) {
         // Same reasoning as the parse guard: a response we cannot process must not stop
@@ -757,6 +754,10 @@ const resetTestUI = () => {
     successfulSourceDataTests = 0;
     failedResourceDataTests = 0;
     failedSourceDataTests = 0;
+
+    // After the counters: the bar is drawn from them. The bin, feed and bar describe the run being
+    // cleared, so they go with it.
+    runSummary.reset();
 };
 
 /**
@@ -806,6 +807,8 @@ const buildScaffolding = ( cfg ) => {
     updateText('totalResourceDataTestsCount', totalResourceDataTestsCount);
     updateText('totalSourceDataTestsCount', totalSourceDataTestsCount);
     updateText('total-tests-count', totalResourceDataTestsCount + totalSourceDataTestsCount);
+    // The bar's denominator just changed.
+    runSummary.renderProgress();
 };
 
 /**
@@ -844,8 +847,52 @@ let failedSourceDataTests       = 0;
 let successfulResourceDataTests = 0;
 let failedResourceDataTests     = 0;
 
+const SECTION_PANEL = Object.freeze( {
+    apiPath: '#resourceDataTests',
+    sourceData: '#sourceDataTests'
+} );
+
 /**
- * Count a failure that belongs to no card.
+ * The run summary above the grid: progress bar, live feed and failure bin (see runSummary.js).
+ * Fed from the places that *count* a result, never from the painter, so the bin's count is the
+ * Failed total by construction and the bar's "done" is the two totals added up.
+ */
+const runSummary = createRunSummary( {
+    strings: failureBinStrings,
+    locale,
+    counts: () => ( { successful: successfulTests, failed: failedTests } ),
+    sectionPanels: SECTION_PANEL
+} );
+const { binStrings, sectionLabelFor, announceNow, noteResult } = runSummary;
+
+installShowInGrid();
+
+/** The bin's phase key for `currentState`. Not {@link phaseForState}: that one is the stored format's. */
+const binPhaseForState = () => phaseForState();
+
+/**
+ * The labels of the card a step frame was painted on, or "unknown" when no card is registered.
+ * @param {object} responseData
+ * @returns {{ card: ?Element, section: string, item: string, step: string }}
+ */
+const labelsForFrame = ( responseData ) => {
+    const phase = binPhaseForState();
+    try {
+        const selector = phaseRunner.selectorFor( responseData.requestId, responseData.step );
+        const scope = ( null === phase ? null : document.querySelector( SECTION_PANEL[ phase ] ) ) ?? document;
+        const card = selector ? scope.querySelector( selector ) : null;
+        if ( card ) {
+            return { card, ...describeCard( card ) };
+        }
+    } catch ( error ) {
+        // Never let a label lookup cost the count its entry: fall back to "unknown".
+        console.error( 'Could not resolve the card for a frame.', error, responseData );
+    }
+    return { card: null, section: sectionLabelFor( phase ), item: binStrings.unknown, step: binStrings.unknown };
+};
+
+/**
+ * Count one failure against the global total and the current phase's total.
  *
  * **Module scope, as `phaseRunner` itself is, and that is a fix rather than a tidy.** The phase
  * watchdog is defined at module level and calls this; while it lived in the connection closure, the
@@ -855,7 +902,7 @@ let failedResourceDataTests     = 0;
  *
  * @returns {void}
  */
-const countUnattributableFailure = () => {
+const countFailure = () => {
     updateText( 'failedCount', ++failedTests );
     switch ( currentState ) {
         case TestState.ExecutingResourceValidations:
@@ -865,6 +912,19 @@ const countUnattributableFailure = () => {
             updateText( 'failedSourceDataTestsCount', ++failedSourceDataTests );
             break;
     }
+};
+
+/**
+ * Count a failure that has no card, and give it its bin entry: the phase it happened in and why.
+ * Every counted failure gets exactly one entry.
+ *
+ * @param {string} [message] - Defaults to "A reply from the server could not be read".
+ * @returns {void}
+ */
+const countUnattributableFailure = ( message = binStrings.unreadable ) => {
+    countFailure();
+    const phase = binPhaseForState();
+    noteResult( false, { phase, section: sectionLabelFor( phase ), item: '', step: '', message, card: null } );
 };
 
 /**
@@ -898,17 +958,26 @@ const phaseRunner = createPhaseRunner( {
     // `id` is always undefined, which is what selects between the two here.
     cardSlugFor: ( check ) => ( undefined === check.id ? slugify( check.validate ) : idToCardClass( check.id ) ),
     onAdvance: () => runTests(),
-    onUnattributableFailure: () => countUnattributableFailure(),
+    onUnattributableFailure: ( message ) => countUnattributableFailure( message ),
     // One card the runner painted red for a request the server rejected outright (#70). Recorded
     // and counted exactly as an `error` step frame for that card would be — the arithmetic is the
     // same as `countUnattributableFailure()`'s (one against the global total, one against the
     // current phase's), and this page has no third, per-check counter to keep in step. The only
     // difference from an unattributable failure is that this one *is* attributed: it has a card,
     // painted with the rejection text, and a selector to record it under.
-    onAttributedFailure: ( frame, selector ) => {
+    onAttributedFailure: ( frame, selector, card ) => {
         resultCollector.record( phaseForState(), frame, selector );
-        countUnattributableFailure();
+        countFailure();
+        noteResult( false, { phase: binPhaseForState(), ...describeCard( card ), message: frame.text ?? '', card } );
     },
+    // One card the watchdog gave up on, already painted red with "No reply from the server": counted
+    // and recorded as an attributed failure, with its own carded entry rather than a card-less one.
+    onAbandonedCard: ( card, selector ) => {
+        resultCollector.record( phaseForState(), { type: 'error', text: binStrings.noReply }, selector );
+        countFailure();
+        noteResult( false, { phase: binPhaseForState(), ...describeCard( card ), message: binStrings.noReply, card } );
+    },
+    noReplyText: binStrings.noReply,
     // The `onOpen` callback handed to `createWebSocketClient()` only resets `currentState` when no
     // run is in flight (#66), so a mid-run
     // reconnect cannot land the watchdog in the `Ready` case and restart a phase. Adding
@@ -1446,6 +1515,7 @@ const runTests = () => {
             safeToastShow('#tests-complete');
             currentRunToken = null;
             runInFlight = false;
+            announceNow();
             applyControlAvailability();
             const spinIcon = document.querySelector('.fa-spin');
             if (spinIcon) {
@@ -1633,6 +1703,7 @@ document.querySelector('#startTestRunnerBtn')?.addEventListener('click', () => {
         currentState = TestState.Stopped;
         currentRunToken = null;
         runInFlight = false;
+        announceNow();
         applyControlAvailability();
         const spinIcon = document.querySelector('#startTestRunnerBtn .fa-spin');
         if (spinIcon) {
