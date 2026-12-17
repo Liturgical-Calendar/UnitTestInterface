@@ -86,25 +86,16 @@ body {
  * Check labels wrap rather than being truncated to a character budget, so they vary in height:
  * `national-calendar-IT` takes one line where `ambrosian-proprium-de-tempore-i18n` takes three.
  *
- * On the Calendars page the grid is a `.check-grid` whose columns are subgrids (index.css), which
- * levels the cards whatever each item's step count. The Resources page keeps the rule below.
- *
- * Each column is a flex column whose label box absorbs the line's spare height. Bootstrap already
- * stretches every column in a grid line to the height of the tallest, and the three cards below
- * the label have identical intrinsic heights, so every label box resolves to the same height —
- * that of the tallest label on the line — and the cards start level across the whole line.
+ * Both the Calendars and the Resources page lay the checks out as a `.check-grid` whose columns are
+ * subgrids, which levels the cards whatever each item's step count and gives the label box the
+ * height of the tallest label on its line. No fixed width or offset is involved: the columns
+ * wrap to whatever the viewport holds.
  *
  * This replaces an `h-25` on the label box, which asked for 25% of a height the label itself
  * helped determine: a three-line label spilled out of the grey box and over the card beneath it
  * instead of enlarging the box. No character budget can fix that either — it is a proxy for pixel
  * width and cannot know that `m` is far wider than `i`.
  */
-.sourcedata-tests:not(.check-grid) > div,
-.resourcedata-tests > div {
-    display: flex;
-    flex-direction: column;
-}
-
 .sourcedata-tests > div > :first-child,
 .resourcedata-tests > div > :first-child {
     flex: 1 0 auto;

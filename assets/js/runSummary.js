@@ -116,6 +116,24 @@ export const installShowInGrid = () => {
 };
 
 /**
+ * "Show all checks" starts open from `md` up and closed on a phone. Not remembered between visits.
+ * Idempotent, and a no-op where the page has no `#allChecks`.
+ * @returns {void}
+ */
+export const openAllChecksFromMd = () => {
+    const allChecks = document.querySelector( '#allChecks' );
+    if ( !allChecks || !window.matchMedia( '(min-width: 768px)' ).matches ) {
+        return;
+    }
+    // Set the open state directly rather than through Collapse, so the page does not load animating.
+    allChecks.classList.add( 'show' );
+    document.querySelectorAll( '[data-bs-target="#allChecks"]' ).forEach( toggle => {
+        toggle.classList.remove( 'collapsed' );
+        toggle.setAttribute( 'aria-expanded', 'true' );
+    } );
+};
+
+/**
  * Build the run summary for a page.
  *
  * Fed from the places that *count* a result, never from the painter, so the bin's count is the
@@ -182,19 +200,7 @@ export const createRunSummary = ( { strings = {}, locale, counts, sectionPanels 
         fromMd.addEventListener( 'change', place );
     } )();
 
-    // "Show all checks" starts open from `md` up and closed on a phone. Not remembered between visits.
-    ( () => {
-        const allChecks = document.querySelector( '#allChecks' );
-        if ( !allChecks || !window.matchMedia( '(min-width: 768px)' ).matches ) {
-            return;
-        }
-        // Set the open state directly rather than through Collapse, so the page does not load animating.
-        allChecks.classList.add( 'show' );
-        document.querySelectorAll( '[data-bs-target="#allChecks"]' ).forEach( toggle => {
-            toggle.classList.remove( 'collapsed' );
-            toggle.setAttribute( 'aria-expanded', 'true' );
-        } );
-    } )();
+    openAllChecksFromMd();
 
     let lastAnnounced = 0;
     let announceTimer = null;

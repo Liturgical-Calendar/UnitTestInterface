@@ -41,7 +41,11 @@ import {
 } from './wsProtocol.js';
 
 import { createPhaseRunner } from './wsRunner.js';
+import { openAllChecksFromMd } from './runSummary.js';
 import { createWebSocketClient } from './wsClient.js';
+
+// "Show all checks" starts open from `md` up; the markup is server-rendered, so it can be set now.
+openAllChecksFromMd();
 
 // `@liturgical-calendar/components-js` is deliberately NOT imported statically here. A static
 // top-level `import … from` specifier that fails to resolve (CDN outage, blocked host in
@@ -446,7 +450,7 @@ const CARD_ICON = '<svg class="svg-inline--fa fa-circle-question fa-fw" aria-hid
  */
 const resourceTemplate = (resource, idx, path) => {
     const resourceSlug = slugify(resource);
-    return `<div class="col-1 ${idx === 0 || idx % 11 === 0 ? 'offset-1' : ''}">
+    return `<div data-item-label="${escapeHtmlAttr(path)}">
     <div class="text-center mt-1 mb-0 bg-secondary text-white"><span title="${escapeHtmlAttr(path)}" class="text-break d-inline-block w-75">${escapeHtmlAttr(path)}</span></div>
 ${stepCardsHtml({
     steps: stepsForCheck(),
@@ -465,10 +469,9 @@ ${stepCardsHtml({
  * cards bound there are always the same set (#62).
  *
  * @param {object} sourceItem - An object containing the resource's source file or folder.
- * @param {number} idx - The index of the source item in the list.
  * @returns {string} A string containing the HTML for the source item.
  */
-const sourceTemplate = (sourceItem, idx) => {
+const sourceTemplate = (sourceItem) => {
     // Two shapes reach this, and both have to render.
     //
     // A live run supplies an advertised inventory item — `{id, label, steps}` — whose caption is the
@@ -484,7 +487,7 @@ const sourceTemplate = (sourceItem, idx) => {
     const validateSlug = fromInventory ? idToCardClass(sourceItem.id) : slugify(sourceItem.validate);
     const caption = fromInventory ? sourceItem.label : sourceItem.validate;
     const tooltip = fromInventory ? sourceItem.id : (sourceItem.sourceFile ?? sourceItem.sourceFolder ?? '');
-    return `<div class="col-1 ${idx === 0 || idx % 11 === 0 ? 'offset-1' : ''}">
+    return `<div data-item-label="${escapeHtmlAttr(caption)}">
 <div class="text-center mt-1 mb-0 bg-secondary text-white"><span title="${escapeHtmlAttr(tooltip)}" class="text-break d-inline-block w-75">${escapeHtmlAttr(caption)}</span></div>
 ${stepCardsHtml({
     steps: stepsForCheck( sourceItem ),
@@ -788,8 +791,8 @@ const buildScaffolding = ( cfg ) => {
     const sourceContainer = document.querySelector('#sourceDataTests .sourcedata-tests');
     if ( sourceContainer ) {
         sourceContainer.innerHTML = '';
-        cfg.sourceDataChecks.forEach( ( item, idx ) => {
-            sourceContainer.insertAdjacentHTML('beforeend', sourceTemplate( item, idx ));
+        cfg.sourceDataChecks.forEach( ( item ) => {
+            sourceContainer.insertAdjacentHTML('beforeend', sourceTemplate( item ));
         } );
     }
     // Check-card totals shown in the Time badge parentheses (overall + per section).

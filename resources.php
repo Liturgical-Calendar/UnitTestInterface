@@ -164,8 +164,11 @@ include_once('layout/head.php');
                     </div>
                 </div>
             </div>
+            <?php include_once('layout/runSummary.php'); ?>
+            <?php include_once('layout/allChecksToggle.php'); ?>
+            <div id="allChecks" class="collapse">
             <div class="accordion" id="testSuiteAccordion">
-                <div class="accordion-item">
+                <div class="accordion-item" data-section-label="<?php echo htmlspecialchars(_("API Paths"), ENT_QUOTES); ?>">
                     <h2 class="row g-0 accordion-header" id="resourceDataHeader">
                         <button class="accordion-button collapsed" type="button"
                             data-bs-toggle="collapse" data-bs-target="#resourceDataTests"
@@ -192,10 +195,10 @@ include_once('layout/head.php');
                         </button>
                     </h2>
                     <div id="resourceDataTests" class="accordion-collapse collapse" aria-labelledby="resourceDataHeader" data-bs-parent="#testSuiteAccordion">
-                        <div class="row g-0 resourcedata-tests"></div>
+                        <div class="check-grid resourcedata-tests"></div>
                     </div>
                 </div>
-                <div class="accordion-item">
+                <div class="accordion-item" data-section-label="<?php echo htmlspecialchars(_("Source data"), ENT_QUOTES); ?>">
                     <h2 class="row g-0 accordion-header" id="sourceDataHeader">
                         <button class="accordion-button" type="button"
                             data-bs-toggle="collapse" data-bs-target="#sourceDataTests"
@@ -220,14 +223,17 @@ include_once('layout/head.php');
                         </button>
                     </h2>
                     <div id="sourceDataTests" class="accordion-collapse collapse show" aria-labelledby="sourceDataHeader" data-bs-parent="#testSuiteAccordion">
-                        <div class="row g-0 sourcedata-tests"></div>
+                        <div class="check-grid sourcedata-tests"></div>
                     </div>
                 </div>
             </div><!-- end accordion -->
+            </div><!-- end allChecks -->
         </div><!-- end testsContainer -->
     </div><!-- end containerFluid -->
     </main>
     <!-- End of Main Content -->
+
+    <?php include_once('layout/failureBinPanel.php'); ?>
 
 
     <div class="bg-light position-absolute top-0 left-0 text-center page-loader" style="width:100vw;height:100vh;opacity:.5;">
