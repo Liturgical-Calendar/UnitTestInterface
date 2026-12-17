@@ -197,7 +197,10 @@ test('"Show in grid" reaches a card in the closed resource-data section on a pho
     await runToCompletion(page);
 
     // A run opens the section it is working through, so close it again: the point is that
-    // "Show in grid" reopens both it and the closed #allChecks around it.
+    // "Show in grid" reopens both it and the closed #allChecks around it. Bootstrap ignores
+    // hide() while the opening transition is still running, so wait for that to finish first.
+    await expect(page.locator('#resourceDataTests')).toHaveClass(/\bshow\b/);
+    await expect(page.locator('#resourceDataTests')).not.toHaveClass(/\bcollapsing\b/);
     await page.evaluate(() => {
         const section = document.querySelector('#resourceDataTests');
         const w = window as unknown as { bootstrap: { Collapse: { getOrCreateInstance(el: Element, opts: object): { hide(): void } } } };
