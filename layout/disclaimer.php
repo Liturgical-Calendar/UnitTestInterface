@@ -1,4 +1,4 @@
-<footer class="fixed-bottom bg-white">
+<footer class="bg-white mt-auto py-2">
     <div class="container my-auto">
         <div class="copyright text-center my-auto">
         DISCLAIMER: The <b><a href="https://litcal.johnromanodorazio.com">LitCal</a></b> liturgical calendar project was created by John Romano D'Orazio, a Catholic priest incardinated in the Diocese of Rome.<br>

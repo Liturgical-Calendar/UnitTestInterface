@@ -17,7 +17,7 @@ body {
  * expiry toast in components/login-modal.php, for one, carries two buttons in its body — it lives on
  * admin.php, which does not load this file, but the rule is written so that moving it here would not
  * break it). Everything else — text, icons, padding — lets the click through to the page beneath,
- * which is why the bottom-right anchor can sit over the fixed footer without swallowing its links.
+ * which is why the toasts, anchored to the viewport, never swallow clicks meant for what is beneath them. The footer is in flow, not fixed.
  *
  * Trade-off: Bootstrap pauses a toast's autohide timer on `mouseover` of the toast element, and with
  * the box transparent to the pointer that only fires while hovering an interactive child. These are
