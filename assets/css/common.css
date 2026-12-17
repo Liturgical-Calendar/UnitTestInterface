@@ -17,7 +17,7 @@ body {
  * expiry toast in components/login-modal.php, for one, carries two buttons in its body — it lives on
  * admin.php, which does not load this file, but the rule is written so that moving it here would not
  * break it). Everything else — text, icons, padding — lets the click through to the page beneath,
- * which is why the bottom-right anchor can sit over the fixed footer without swallowing its links.
+ * which is why the toasts, anchored to the viewport, never swallow clicks meant for what is beneath them. The footer is in flow, not fixed.
  *
  * Trade-off: Bootstrap pauses a toast's autohide timer on `mouseover` of the toast element, and with
  * the box transparent to the pointer that only fires while hovering an interactive child. These are
@@ -86,6 +86,9 @@ body {
  * Check labels wrap rather than being truncated to a character budget, so they vary in height:
  * `national-calendar-IT` takes one line where `ambrosian-proprium-de-tempore-i18n` takes three.
  *
+ * On the Calendars page the grid is a `.check-grid` whose columns are subgrids (index.css), which
+ * levels the cards whatever each item's step count. The Resources page keeps the rule below.
+ *
  * Each column is a flex column whose label box absorbs the line's spare height. Bootstrap already
  * stretches every column in a grid line to the height of the tallest, and the three cards below
  * the label have identical intrinsic heights, so every label box resolves to the same height —
@@ -96,7 +99,7 @@ body {
  * instead of enlarging the box. No character budget can fix that either — it is a proxy for pixel
  * width and cannot know that `m` is far wider than `i`.
  */
-.sourcedata-tests > div,
+.sourcedata-tests:not(.check-grid) > div,
 .resourcedata-tests > div {
     display: flex;
     flex-direction: column;

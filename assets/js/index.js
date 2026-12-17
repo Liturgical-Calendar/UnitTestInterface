@@ -15,6 +15,7 @@ import {
     selectExistingValue,
     updateText,
     slugify,
+    slugifySelector,
 } from './common.js';
 
 import {
@@ -48,6 +49,7 @@ import {
 } from './wsProtocol.js';
 
 import { createPhaseRunner } from './wsRunner.js';
+import { createFailureBin, describeCard } from './failureBin.js';
 import { createWebSocketClient } from './wsClient.js';
 
 // `@liturgical-calendar/components-js` is deliberately NOT imported statically here. A static
@@ -77,7 +79,51 @@ const {
     APP_ENV,
     riteSelectLabel: riteSelectLabelText = 'Liturgical Rite',
     calendarSelectLabel: calendarSelectLabelText = 'Liturgical Calendar',
+    failureBinStrings = {},
 } = window.LitCalConfig;
+
+/**
+ * The bin's strings, translated in layout/footer.php; English only if a config predates them.
+ * `failed` and `unrecorded` are plural forms keyed by CLDR category (see {@link pluralString}).
+ */
+const binStrings = {
+    failed: { one: '%d failed', other: '%d failed' },
+    unreadable: 'A reply from the server could not be read',
+    noReply: 'No reply from the server',
+    unrecorded: {
+        one: '%d more failure was counted in this run but not recorded',
+        other: '%d more failures were counted in this run but not recorded'
+    },
+    showInGrid: 'Show in grid',
+    empty: 'No failures.',
+    unknown: 'unknown',
+    progress: '%1$s / %2$s',
+    announce: '%1$s, %2$s',
+    ...failureBinStrings
+};
+
+// The page's locale may come in POSIX form (`pt_BR`), which Intl refuses with a RangeError.
+const intlLocale = ( () => {
+    const tag = String( locale ).replace( /_/g, '-' );
+    try {
+        return Intl.getCanonicalLocales( tag )[ 0 ] ?? 'en';
+    } catch {
+        return 'en';
+    }
+} )();
+const numberFormat = new Intl.NumberFormat( intlLocale );
+const pluralRules = new Intl.PluralRules( intlLocale );
+
+/**
+ * Fill `%d` in the form of `forms` that the locale uses for `n`.
+ * @param {string|Object<string, string>} forms - CLDR category -> string, or one string for every count.
+ * @param {number} n
+ * @returns {string}
+ */
+const pluralString = ( forms, n ) => {
+    const form = 'string' === typeof forms ? forms : ( forms[ pluralRules.select( n ) ] ?? forms.other ?? '' );
+    return form.replace( '%d', numberFormat.format( n ) );
+};
 
 const thisYear = new Date().getFullYear();
 const twentyFiveYearsFromNow = thisYear + 25;
@@ -563,10 +609,9 @@ ${stepCardsHtml({
  * @return {string} The HTML template as a string.
  */
 const calDataTestTemplate = ( idx, years ) => {
-    let i = years.length - idx;
-    let year = years[ i ];
+    const year = years[ years.length - idx ];
     return `
-<div class="col-1${i === 0 || i % 10 === 0 ? ' offset-1' : ''}">
+<div data-item-label="${year}">
     <p class="text-center mb-0 year-${year} fw-bold">${year}</p>
 </div>
 `;
@@ -590,10 +635,9 @@ const calDataTestTemplate = ( idx, years ) => {
  * Replaying those stored runs is not optional, so both shapes must render.
  *
  * @param {object} item An inventory item (`{id, label, steps}`) or a `{validate, category, sourceFile}` URL/legacy check.
- * @param {number} idx The index of the source data check.
  * @return {string} The HTML template as a string.
  */
-const sourceDataCheckTemplate = ( item, idx ) => {
+const sourceDataCheckTemplate = ( item ) => {
     const fromInventory = undefined !== item.id;
 
     let categoryStr;
@@ -627,13 +671,13 @@ const sourceDataCheckTemplate = ( item, idx ) => {
     // `sourceTemplate()` renders these same slugs. A character count is only a proxy for pixel
     // width and cannot know glyph widths, which is how the previous 30-char budget for folder
     // checks failed on precisely one label: `ambrosian-proprium-de-tempore*` overflowed its
-    // `col-1` and wrapped, while the equally long `ambrosian-proprium-de-sanctis*` fit, because
+    // column and wrapped, while the equally long `ambrosian-proprium-de-sanctis*` fit, because
     // `m` is far wider than `i`. Widening or narrowing the budget only moves that boundary.
     //
     // Equal-height label boxes — so a slug that needs two or three lines pushes every card on its
-    // grid line down together instead of misaligning its own column — are `common.css`'s job, via
-    // the flex rule on `.sourcedata-tests > div`. Nothing here needs a height.
-    return `<div class="col-1${idx === 0 || idx % 11 === 0 ? ' offset-1' : ''}">
+    // grid line down together instead of misaligning its own column — are `index.css`'s job, via
+    // the subgrid on `.check-grid > div`. Nothing here needs a height or a width.
+    return `<div data-item-label="${escapedCaption}">
     <p class="text-center mt-1 mb-0 bg-secondary text-white"><span title="${escapedTooltip}" class="text-break d-inline-block w-75">${escapedCaption}</span>${( false === fromInventory && item.category !== 'universalcalendar' ) ? infoIcon : ''}</p>
 ${stepCardsHtml({
     steps: stepsForCheck( item ),
@@ -687,9 +731,307 @@ let failedUnitTests = 0;
 let currentRunToken = null;
 
 /**
- * Count a frame we could not attribute to a specific check.
+ * The run summary above the grid: progress bar, live feed and failure bin.
  *
- * The frame is unusable, but the *phase* is still known from `currentState`, so the failure
+ * Fed from the places that *count* a result, never from the painter, so the bin's count is the
+ * Failed total by construction and the bar's "done" is the two totals added up.
+ */
+const failureBin = ( () => {
+    const button = document.querySelector( '#failureBinButton' );
+    const list = document.querySelector( '#failureBinList' );
+    // The count is announced through the throttled #runProgressAnnounce, not from the button.
+    const countElement = document.querySelector( '#failureBinCount' );
+    const strings = {
+        ...binStrings,
+        failed: ( n ) => pluralString( binStrings.failed, n ),
+        unrecorded: ( n ) => pluralString( binStrings.unrecorded, n )
+    };
+    return button && list ? createFailureBin( { button, list, strings, countElement } ) : null;
+} )();
+
+// A bottom sheet on a phone, a side panel from `md` up, so the bar stays in view either way.
+( () => {
+    const panel = document.querySelector( '#failureBinPanel' );
+    if ( !panel ) {
+        return;
+    }
+    const fromMd = window.matchMedia( '(min-width: 768px)' );
+    const place = () => {
+        panel.classList.toggle( 'offcanvas-end', fromMd.matches );
+        panel.classList.toggle( 'offcanvas-bottom', !fromMd.matches );
+    };
+    place();
+    fromMd.addEventListener( 'change', place );
+} )();
+
+// "Show all checks" starts open from `md` up and closed on a phone. Not remembered between visits.
+( () => {
+    const allChecks = document.querySelector( '#allChecks' );
+    if ( !allChecks || !window.matchMedia( '(min-width: 768px)' ).matches ) {
+        return;
+    }
+    // Set the open state directly rather than through Collapse, so the page does not load animating.
+    allChecks.classList.add( 'show' );
+    document.querySelectorAll( '[data-bs-target="#allChecks"]' ).forEach( toggle => {
+        toggle.classList.remove( 'collapsed' );
+        toggle.setAttribute( 'aria-expanded', 'true' );
+    } );
+} )();
+
+/**
+ * Resolves once `el` fires `eventName` itself (Bootstrap's collapse events bubble from nested
+ * collapses), or after `ms` in case a transition already under way never fires it.
+ */
+const whenOwnEvent = ( el, eventName, ms = 1000 ) => new Promise( resolve => {
+    const done = () => {
+        el.removeEventListener( eventName, onEvent );
+        clearTimeout( timer );
+        resolve();
+    };
+    const onEvent = ( e ) => {
+        if ( e.target === el ) {
+            done();
+        }
+    };
+    const timer = setTimeout( done, ms );
+    el.addEventListener( eventName, onEvent );
+} );
+
+let highlightedCard = null;
+let highlightTimer = null;
+
+// "Show in grid" from the failure bin: open every closed collapse around the card (the grid, its
+// section, a unit test's own item), close the bin, and only then scroll, since both the
+// collapses' growth and the offcanvas returning focus to its button would move the page after it.
+document.addEventListener( 'failurebin:showcard', ( e ) => {
+    const card = e.detail?.card;
+    if ( !( card instanceof Element ) || !card.isConnected ) {
+        return;
+    }
+    const pending = [];
+    const panel = document.querySelector( '#failureBinPanel' );
+    const offcanvas = panel ? bootstrap.Offcanvas.getInstance( panel ) : null;
+    if ( offcanvas && panel.classList.contains( 'show' ) ) {
+        pending.push( whenOwnEvent( panel, 'hidden.bs.offcanvas' ) );
+        offcanvas.hide();
+    }
+    // A section mid-transition carries `collapsing` instead of `collapse` (Bootstrap 5.3), and
+    // `show()` on it is ignored, so it is let finish first and opened after, if it ended closed.
+    const closed = [];
+    for ( let el = card.parentElement; el; el = el.parentElement ) {
+        const settledClosed = el.classList.contains( 'collapse' ) && !el.classList.contains( 'show' );
+        if ( settledClosed || el.classList.contains( 'collapsing' ) ) {
+            closed.unshift( el );
+        }
+    }
+    const openSection = async ( el ) => {
+        if ( el.classList.contains( 'collapsing' ) ) {
+            await Promise.race( [ whenOwnEvent( el, 'shown.bs.collapse' ), whenOwnEvent( el, 'hidden.bs.collapse' ) ] );
+        }
+        if ( !el.classList.contains( 'show' ) ) {
+            const shown = whenOwnEvent( el, 'shown.bs.collapse' );
+            bootstrap.Collapse.getOrCreateInstance( el, { toggle: false } ).show();
+            await shown;
+        }
+    };
+    // Outermost first: an inner section can't open while the one around it is still closing.
+    pending.push( closed.reduce( ( chain, el ) => chain.then( () => openSection( el ) ), Promise.resolve() ) );
+    // Bootstrap gives focus back to the bin's button on `hidden.bs.offcanvas`, before this runs, so
+    // focusing the card here is what sticks.
+    Promise.all( pending ).then( () => {
+        card.scrollIntoView( { block: 'center' } );
+        if ( !card.hasAttribute( 'tabindex' ) ) {
+            card.setAttribute( 'tabindex', '-1' );
+            card.addEventListener( 'blur', () => card.removeAttribute( 'tabindex' ), { once: true } );
+        }
+        card.focus( { preventScroll: true } );
+        highlightedCard?.classList.remove( 'card-highlight' );
+        clearTimeout( highlightTimer );
+        highlightedCard = card;
+        card.classList.add( 'card-highlight' );
+        highlightTimer = setTimeout( () => {
+            card.classList.remove( 'card-highlight' );
+            highlightedCard = null;
+        }, 2000 );
+    } );
+} );
+
+/**
+ * A failure frame the page made up for a card (a rejected request, a step the server never answered)
+ * names no test, so a saved run would store `test: null` and its replay could not credit the
+ * failure to the test's own counter. In the unit-test phase the test is the accordion item around
+ * the card; its name goes in the frame's `test`, which the result collector already reads.
+ *
+ * @param {Object} frame
+ * @param {?Element} card
+ * @returns {Object}
+ */
+const withTestName = ( frame, card ) => {
+    if ( currentState !== TestState.SpecificUnitTests || frame.target?.id || frame.test ) {
+        return frame;
+    }
+    const testName = card?.closest( '#specificUnitTestsAccordion > .accordion-item' )?.dataset.itemLabel;
+    return testName ? { ...frame, test: testName } : frame;
+};
+
+/** The bin's phase key for `currentState`. Not {@link phaseForState}: that one is the stored format's. */
+const binPhaseForState = () => {
+    switch ( currentState ) {
+        case TestState.ExecutingValidations: return 'sourceData';
+        case TestState.ValidatingCalendarData: return 'calendarData';
+        case TestState.SpecificUnitTests: return 'unitTests';
+        default: return null;
+    }
+};
+
+const SECTION_PANEL = Object.freeze( {
+    sourceData: '#sourceDataTests',
+    calendarData: '#calendarDataTests',
+    unitTests: '#specificUnitTests'
+} );
+
+/**
+ * The heading of a phase's section, as `index.php` labels its accordion item.
+ * @param {?string} phase
+ * @returns {string}
+ */
+const sectionLabelFor = ( phase ) => {
+    const panel = null === phase ? null : document.querySelector( SECTION_PANEL[ phase ] );
+    return panel?.closest( '.accordion-item' )?.getAttribute( 'data-section-label' ) ?? '';
+};
+
+const FEED_LINES = 3;
+const ANNOUNCE_EVERY_MS = 5000;
+let lastAnnounced = 0;
+let announceTimer = null;
+
+/**
+ * Bring the bar up to date with the totals. Clamped to the card count: an unreadable frame is a
+ * failure with no card, so the totals can exceed the cards by the number of those.
+ * @param {{ complete?: boolean }} [options] - `complete` draws the bar full, for a saved run, which
+ *   is finished whatever its stored counts add up to.
+ * @returns {void}
+ */
+const renderProgress = ( { complete = false } = {} ) => {
+    const bar = document.querySelector( '#runProgress' );
+    if ( !bar ) {
+        return;
+    }
+    const total = Number( document.querySelector( '#total-tests-count' )?.textContent ) || 0;
+    const done = complete ? total : Math.min( successfulTests + failedTests, total );
+    const text = binStrings.progress.replace( '%1$s', numberFormat.format( done ) ).replace( '%2$s', numberFormat.format( total ) );
+    bar.setAttribute( 'aria-valuenow', String( done ) );
+    bar.setAttribute( 'aria-valuemax', String( total ) );
+    bar.querySelector( '.progress-bar' )?.style.setProperty( 'width', `${total ? ( 100 * done / total ) : 0}%` );
+    updateText( 'runProgressText', text );
+};
+
+/**
+ * Tell a screen reader the progress and the failed count now. Called at the end of a run and once
+ * for a replay; during a run, through {@link scheduleAnnouncement}. Never for a scaffold rebuild,
+ * which would announce "0 / N" on every page load and calendar change.
+ * @returns {void}
+ */
+const announceNow = () => {
+    clearTimeout( announceTimer );
+    announceTimer = null;
+    lastAnnounced = Date.now();
+    updateText( 'runProgressAnnounce', binStrings.announce
+        .replace( '%1$s', document.querySelector( '#runProgressText' )?.textContent ?? '' )
+        .replace( '%2$s', pluralString( binStrings.failed, failedTests ) ) );
+};
+
+/** During a run: the bar changes on every frame, a screen reader hears it at most every few seconds. */
+const scheduleAnnouncement = () => {
+    if ( null !== announceTimer ) {
+        return;
+    }
+    const wait = lastAnnounced + ANNOUNCE_EVERY_MS - Date.now();
+    if ( wait <= 0 ) {
+        announceNow();
+    } else {
+        announceTimer = setTimeout( announceNow, wait );
+    }
+};
+
+/**
+ * Put one finished step at the top of the feed, dropping the oldest past {@link FEED_LINES}.
+ * @param {boolean} passed
+ * @param {{ item: string, step: string }} labels
+ * @returns {void}
+ */
+const pushFeedLine = ( passed, { item, step } ) => {
+    const feed = document.querySelector( '#runFeed' );
+    if ( !feed ) {
+        return;
+    }
+    const line = document.createElement( 'li' );
+    line.className = passed ? 'text-success' : 'text-danger';
+    line.textContent = `${[ item, step ].filter( Boolean ).join( ' · ' ) || binStrings.unknown} ${passed ? '✓' : '✗'}`;
+    feed.prepend( line );
+    while ( feed.children.length > FEED_LINES ) {
+        feed.lastElementChild.remove();
+    }
+};
+
+/**
+ * Report one counted result to the summary. Call it beside the counter it belongs to.
+ * @param {boolean} passed
+ * @param {import('./failureBin.js').FailureEntry} entry - For a pass only `item` and `step` are read.
+ * @returns {void}
+ */
+const noteResult = ( passed, entry ) => {
+    if ( !passed ) {
+        failureBin?.add( entry );
+    }
+    pushFeedLine( passed, entry );
+    renderProgress();
+    scheduleAnnouncement();
+};
+
+/**
+ * The labels of the card a step frame was painted on, or "unknown" when no card is registered.
+ * @param {object} responseData
+ * @returns {{ card: ?Element, section: string, item: string, step: string }}
+ */
+const labelsForFrame = ( responseData ) => {
+    try {
+        return cardLabelsForFrame( responseData );
+    } catch ( error ) {
+        // Never let a label lookup cost the count its entry: fall back to "unknown".
+        console.error( 'Could not resolve the card for a frame.', error, responseData );
+        return { card: null, section: sectionLabelFor( binPhaseForState() ), item: binStrings.unknown, step: binStrings.unknown };
+    }
+};
+
+/** @see labelsForFrame, which guards this. */
+const cardLabelsForFrame = ( responseData ) => {
+    // The runner registered the card under its container; the phase's panel is the same scope, so
+    // a selector suffix cannot resolve to a look-alike card in another section.
+    const phase = binPhaseForState();
+    const selector = phaseRunner.selectorFor( responseData.requestId, responseData.step );
+    const scope = ( null === phase ? null : document.querySelector( SECTION_PANEL[ phase ] ) ) ?? document;
+    const card = selector ? scope.querySelector( selector ) : null;
+    return card
+        ? { card, ...describeCard( card ) }
+        : { card: null, section: sectionLabelFor( phase ), item: binStrings.unknown, step: binStrings.unknown };
+};
+
+/** Empty the bin and feed and zero the bar, for a new run or a rebuilt scaffold. */
+const resetRunSummary = () => {
+    failureBin?.reset();
+    document.querySelector( '#runFeed' )?.replaceChildren();
+    clearTimeout( announceTimer );
+    announceTimer = null;
+    lastAnnounced = 0;
+    updateText( 'runProgressAnnounce', '' );
+    renderProgress();
+};
+
+/**
+ * Count one failure against the global total and the current phase's total.
+ *
+ * The *phase* is always known from `currentState`, even for a frame that is unusable, so the failure
  * is booked against both the global total and the current phase's total. Incrementing only
  * the global one would leave the header count and the per-phase counts disagreeing, which is
  * the same silent drift #43 flags for unmatched selectors.
@@ -701,7 +1043,7 @@ let currentRunToken = null;
  *
  * @returns {void}
  */
-const countUnattributableFailure = () => {
+const countFailure = () => {
     updateText( 'failedCount', ++failedTests );
     switch ( currentState ) {
         case TestState.ExecutingValidations:
@@ -716,6 +1058,21 @@ const countUnattributableFailure = () => {
             updateText( 'failedUnitTestsCount', ++failedUnitTests );
             break;
     }
+};
+
+/**
+ * Count a failure that has no card, and give it its bin entry: the phase it happened in and why.
+ *
+ * {@link countFailure} only does the arithmetic, so that an attributed failure can be counted with
+ * it and carry its own, carded entry instead — every counted failure gets exactly one entry.
+ *
+ * @param {string} [message] - Defaults to "A reply from the server could not be read".
+ * @returns {void}
+ */
+const countUnattributableFailure = ( message = binStrings.unreadable ) => {
+    countFailure();
+    const phase = binPhaseForState();
+    noteResult( false, { phase, section: sectionLabelFor( phase ), item: '', step: '', message, card: null } );
 };
 
 /**
@@ -770,19 +1127,31 @@ const phaseRunner = createPhaseRunner( {
     // server minted, turned into a class with `idToCardClass()`.
     cardSlugFor: ( check ) => ( undefined === check.id ? slugify( check.validate ) : idToCardClass( check.id ) ),
     onAdvance: () => runTests(),
-    onUnattributableFailure: () => countUnattributableFailure(),
+    onUnattributableFailure: ( message ) => countUnattributableFailure( message ),
     // One card the runner painted red for a request the server rejected outright (#70). Recorded
     // and counted exactly as an `error` step frame for that card would be: the global and phase
-    // totals through `countUnattributableFailure()` — same arithmetic, the difference being that
-    // this failure *is* attributed, to a card painted with the rejection text — plus, in the
-    // unit-test phase, the per-test accordion counter that only an attributed failure can reach.
+    // totals through `countFailure()`, with a bin entry naming the card painted with the rejection
+    // text — plus, in the unit-test phase, the per-test accordion counter that only an attributed
+    // failure can reach.
     onAttributedFailure: ( frame, selector, card ) => {
-        resultCollector.record( phaseForState(), frame, selector );
-        countUnattributableFailure();
+        resultCollector.record( phaseForState(), withTestName( frame, card ), selector );
+        countFailure();
+        noteResult( false, { phase: binPhaseForState(), ...describeCard( card ), message: frame.text ?? '', card } );
         if ( currentState === TestState.SpecificUnitTests ) {
             refreshUnitTestFailedCount( card );
         }
     },
+    // One card the watchdog gave up on, already painted red with "No reply from the server": counted
+    // and recorded as an attributed failure, with its own carded entry rather than a card-less one.
+    onAbandonedCard: ( card, selector ) => {
+        resultCollector.record( phaseForState(), withTestName( { type: 'error', text: binStrings.noReply }, card ), selector );
+        countFailure();
+        noteResult( false, { phase: binPhaseForState(), ...describeCard( card ), message: binStrings.noReply, card } );
+        if ( currentState === TestState.SpecificUnitTests ) {
+            refreshUnitTestFailedCount( card );
+        }
+    },
+    noReplyText: binStrings.noReply,
     // The `onOpen` callback handed to `createWebSocketClient()` only resets `currentState` when no
     // run is in flight (#66), so a mid-run reconnect cannot land the watchdog in the `ReadyState`
     // case and restart a phase. Note that adding `currentRunToken !== null` here would be inert: the
@@ -1040,6 +1409,7 @@ const runTests = () => {
             safeToastShow('#tests-complete');
             currentRunToken = null;
             runInFlight = false;
+            announceNow();
             applyControlAvailability();
             const spinIcon = document.querySelector('.fa-spin');
             if (spinIcon) {
@@ -1188,6 +1558,7 @@ const handleWebSocketMessage = ( e ) => {
             // `classes` string, which this migration removed as a wire-correlation mechanism.
             resultCollector.record( phaseForState(), responseData, phaseRunner.selectorFor( responseData.requestId, responseData.step ) ?? null );
             updateText('successfulCount', ++successfulTests);
+            noteResult( true, labelsForFrame( responseData ) );
             switch ( currentState ) {
                 case TestState.ExecutingValidations: {
                     updateText('successfulSourceDataTestsCount', ++successfulSourceDataTests);
@@ -1230,7 +1601,10 @@ const handleWebSocketMessage = ( e ) => {
             // See the matching comment on the success branch above: `selectorFor()` can still
             // legitimately return null, and that is recorded as `selector: null`.
             resultCollector.record( phaseForState(), responseData, phaseRunner.selectorFor( responseData.requestId, responseData.step ) ?? null );
+            // Labels before the counter, so nothing between the two can count a failure without its entry.
+            const failure = { phase: binPhaseForState(), ...labelsForFrame( responseData ), message: responseData.text ?? '' };
             updateText('failedCount', ++failedTests);
+            noteResult( false, failure );
             switch ( currentState ) {
                 case TestState.ExecutingValidations: {
                     updateText('failedSourceDataTestsCount', ++failedSourceDataTests);
@@ -1262,7 +1636,9 @@ const handleWebSocketMessage = ( e ) => {
             // Silently ignoring it (while still advancing the state machine below) is how a
             // protocol error used to disappear from the UI entirely.
             console.error( `Unexpected response type "${responseData.type}" — treating as a failure.`, responseData );
-            countUnattributableFailure();
+            // An `echobot` says why it refused; that reason is what the bin should show.
+            const serverText = 'string' === typeof responseData.text ? responseData.text.trim() : '';
+            countUnattributableFailure( serverText || undefined );
         }
     } catch ( handlerError ) {
         // Same reasoning as the parse guard: a response we cannot process must not stop
@@ -1399,6 +1775,8 @@ const resetTestUI = () => {
     failedSourceDataTests = 0;
     failedCalendarDataTests = 0;
     failedUnitTests = 0;
+
+    resetRunSummary();
 }
 
 /**
@@ -1520,7 +1898,7 @@ const fetchMetadataAndTests = () => {
 const appendAccordionItem = ( obj ) => {
     const nameSlug = slugify(obj.name);
     let unitTestStr = '';
-    obj.assertions.forEach( (assertion, idy) => {
+    obj.assertions.forEach( assertion => {
         let dateStr = '';
         const rawDate =
             (assertion.hasOwnProperty('expectedValue') && assertion.expectedValue != null)
@@ -1537,10 +1915,10 @@ const appendAccordionItem = ( obj ) => {
             }
         }
         unitTestStr += `
-            <div class="col-1 ${idy === 0 || idy % 11 === 0 ? 'offset-1' : ''}">
+            <div>
                 <p class="text-center mb-0 fw-bold">${assertion.year}</p>
                 <p class="text-center mb-0 bg-secondary text-white currentSelectedCalendar"></p>
-                <div class="card text-white bg-info rounded-0 ${nameSlug} year-${assertion.year} ${TEST_RUN_STEP_CARD_CLASS.validates}">
+                <div class="card text-white bg-info rounded-0 ${nameSlug} year-${assertion.year} ${TEST_RUN_STEP_CARD_CLASS.validates}" data-step-label="${assertion.year}">
                     <div class="card-body">
                         <p class="card-text d-flex justify-content-between"><span><i class="fas fa-circle-question fa-fw" aria-hidden="true"></i> test valid</span><span role="button" data-bs-toggle="tooltip" data-bs-title="${escapeHtmlAttr(assertion.assertion + ' ' + dateStr)}"><i class="fas fa-circle-info" aria-hidden="true"></i></span></p>
                     </div>
@@ -1550,7 +1928,7 @@ const appendAccordionItem = ( obj ) => {
     } );
 
     document.querySelector('#specificUnitTestsAccordion').insertAdjacentHTML('beforeend', `
-        <div class="accordion-item" id="${nameSlug}">
+        <div class="accordion-item" id="${nameSlug}" data-section-label="${escapeHtmlAttr( sectionLabelFor( 'unitTests' ) )}" data-item-label="${escapeHtmlAttr( obj.name )}">
             <h2 class="row g-0 accordion-header" id="${nameSlug}Header">
                 <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#specificUnitTest-${nameSlug}" aria-expanded="false" aria-controls="specificUnitTest-${nameSlug}">
                     <div class="col-12 col-md-4 mb-2 mb-md-0">${obj.name.length > 50 ? '<small>' : ''}<i class="fas fa-flask-vial fa-fw me-2" aria-hidden="true"></i>${obj.name}<span role="button" data-bs-toggle="tooltip" data-bs-title="${escapeHtmlAttr(obj.description)}"><i class="fas fa-circle-info ms-2" aria-hidden="true"></i></span>${obj.name.length > 50 ? '</small>' : ''}</div>
@@ -1564,7 +1942,7 @@ const appendAccordionItem = ( obj ) => {
                 </button>
             </h2>
             <div id="specificUnitTest-${nameSlug}" class="accordion-collapse collapse" aria-labelledby="${nameSlug}Header" data-bs-parent="#specificUnitTestsAccordion">
-                <div class="row g-0 specificunittests m-2">${unitTestStr}</div>
+                <div class="check-grid specificunittests m-2">${unitTestStr}</div>
             </div>
         </div>
     `);
@@ -1776,8 +2154,8 @@ const buildNonVASourceDataChecks = (calendarId, calendarCategory) => {
  */
 const buildScaffolding = ( cfg ) => {
     document.querySelectorAll('.sourcedata-tests').forEach(el => el.innerHTML = '');
-    cfg.sourceDataChecks.forEach( ( item, idx ) => {
-        document.querySelectorAll('.sourcedata-tests').forEach(el => el.insertAdjacentHTML('beforeend', sourceDataCheckTemplate( item, idx )));
+    cfg.sourceDataChecks.forEach( item => {
+        document.querySelectorAll('.sourcedata-tests').forEach(el => el.insertAdjacentHTML('beforeend', sourceDataCheckTemplate( item )));
     } );
 
     const calendarDataTests = document.querySelector('.calendardata-tests');
@@ -1789,6 +2167,14 @@ const buildScaffolding = ( cfg ) => {
         if ( cfg.years.length > 0 ) {
             document.querySelectorAll('.yearMin').forEach(el => el.textContent = cfg.years[ 0 ]);
             document.querySelectorAll('.yearMax').forEach(el => el.textContent = cfg.years[ cfg.years.length - 1 ]);
+            // The section's label for the failure bin, with the same years as its heading.
+            const section = calendarDataTests.closest( '.accordion-item' );
+            const format = section?.getAttribute( 'data-section-label-format' );
+            if ( format ) {
+                section.setAttribute( 'data-section-label', format
+                    .replace( '%1$s', String( cfg.years[ 0 ] ) )
+                    .replace( '%2$s', String( cfg.years[ cfg.years.length - 1 ] ) ) );
+            }
         }
         for ( let i = cfg.years.length; i > 0; i-- ) {
             const idx = cfg.years.length - i;
@@ -1902,6 +2288,7 @@ const setupPage = () => {
     // only ever describe cards the scaffold can actually produce (#62).
     let totalTestsCount = document.querySelectorAll(`${checkCardSelector()},${testRunCardSelector()}`).length;
     updateText('total-tests-count', totalTestsCount);
+    renderProgress();
     let totalSourceDataTestsCount = document.querySelectorAll(checkCardSelector('.sourcedata-tests')).length;
     let totalCalendarDataTestsCount = document.querySelectorAll(checkCardSelector('.calendardata-tests')).length;
     let totalUnitTestsCount = document.querySelectorAll(testRunCardSelector('.specificunittests')).length;
@@ -2204,6 +2591,7 @@ document.querySelector('#startTestRunnerBtn').addEventListener('click', () => {
         currentState = TestState.Stopped;
         currentRunToken = null;
         runInFlight = false;
+        announceNow();
         applyControlAvailability();
         const spinIcon = document.querySelector('#startTestRunnerBtn .fa-spin');
         if (spinIcon) {
@@ -2308,6 +2696,9 @@ const syncControlsToStoredRun = ( run ) => {
 
 const replayCalendarsRun = async ( file ) => {
     const run = await fetchRunDetail( file );
+    // Before anything is rebuilt: the scaffold below is not built through setupPage(), so nothing
+    // else clears a live run's feed, and a replay that throws part-way must not keep its bin.
+    resetRunSummary();
     // Before the module state below, and before any painting: the rite dispatch rebuilds the
     // calendar select's options, and doing that after the scaffold was painted would be a second
     // chance for a handler to rebuild it.
@@ -2371,7 +2762,64 @@ const replayCalendarsRun = async ( file ) => {
     updateText('totalSourceDataTestsTime', MsToTimeString( run.timings.sourceData ));
     updateText('totalCalendarDataTestsTime', MsToTimeString( run.timings.calendarData ));
     updateText('totalUnitTestsTime', MsToTimeString( run.timings.unitTests ));
+    fillBinFromStoredRun( run );
+    // The module totals mirror #successfulCount / #failedCount, as they do in a live run, so the
+    // announcement names the stored failed count. Live view zeroes them again (resetTestUI).
+    successfulTests = run.counts.successful;
+    failedTests = run.counts.failed;
+    renderProgress( { complete: true } );
+    announceNow();
     initInfoTooltips();
+};
+
+/**
+ * Fill the bin from a stored run: one entry per stored failure descriptor, then one for whatever
+ * `counts.failed` counted beyond them (cardless and watchdog failures were never stored), so the
+ * bin's count is the Failed badge's. The feed stays empty; nothing is running.
+ * @param {object} run The stored run envelope, as returned by `fetchRunDetail()`.
+ * @returns {void}
+ */
+const fillBinFromStoredRun = ( run ) => {
+    if ( !failureBin ) {
+        return;
+    }
+    failureBin.reset();
+    const phases = [
+        [ 'sourceData', run.sourceDataResults ],
+        [ 'calendarData', run.calendarDataResults ],
+        [ 'unitTests', run.unitTestResults ]
+    ];
+    let recorded = 0;
+    phases.forEach( ( [ phase, descriptors ] ) => {
+        ( descriptors ?? [] ).filter( ( d ) => d.status !== 'success' ).forEach( ( d ) => {
+            recorded += 1;
+            const card = storedCard( phase, d.selector );
+            const labels = card
+                ? describeCard( card )
+                : { section: sectionLabelFor( phase ), item: binStrings.unknown, step: binStrings.unknown };
+            failureBin.add( { phase, ...labels, message: d.message ?? '', card } );
+        } );
+    } );
+    failureBin.addUnrecorded( ( Number( run.counts?.failed ) || 0 ) - recorded );
+};
+
+/**
+ * The card a stored descriptor's selector names, in its phase's panel, or null.
+ * Slugified as `applyResultToDom()` does when it paints the same descriptor.
+ * @param {string} phase
+ * @param {?string} selector
+ * @returns {?Element}
+ */
+const storedCard = ( phase, selector ) => {
+    if ( typeof selector !== 'string' || '' === selector.trim() ) {
+        return null;
+    }
+    const scope = document.querySelector( SECTION_PANEL[ phase ] ) ?? document;
+    try {
+        return scope.querySelector( slugifySelector( selector.trim() ) );
+    } catch {
+        return null;
+    }
 };
 
 /**

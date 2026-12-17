@@ -1,10 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { seedStoredRun, removeSeededRuns } from './storedRuns';
+import { dropStubRoutes, installReplyingWebSocketStub } from './websocket-stub';
 
 // Seeded run files are stored in the real results/ directory, which real users
 // browse via the "Past Runs" dropdown — clean them up so e2e fixtures don't
 // pollute the UI (they look like broken partial runs when replayed).
 test.afterAll(removeSeededRuns);
+test.afterEach(dropStubRoutes);
 
 test('replays a stored calendars run onto the dashboard', async ({ page, request }) => {
     // Seed a small run with mixed statuses across all three phases.
@@ -144,4 +146,147 @@ test('rebuilds a live scaffold when returning to "— Live —" after a replay',
     await expect(page.locator('#APICalendarSelect')).toBeEnabled();
     await expect(page.locator('#riteSelect')).toBeEnabled();
     await expect(page.locator('#APIResponseSelect')).toBeEnabled();
+});
+
+/**
+ * A stored calendars run with two source-data checks and one year, so its total is 2 × 3 + 3 = 9
+ * cards. `failed` failures are counted; the `error` descriptors given are all that were recorded.
+ */
+const runWithFailures = (failed: number, errors: Array<{ selector: string | null; message: string }>) => ({
+    schemaVersion: 1,
+    runType: 'calendars',
+    calendar: 'VA',
+    calendarCategory: 'nationalcalendar',
+    responseType: 'JSON',
+    duration: 1000,
+    counts: { successful: 1, failed },
+    timings: { sourceData: 500, calendarData: 400, unitTests: 100 },
+    scaffold: {
+        sourceDataChecks: [
+            { validate: 'proprium-de-sanctis-1970', sourceFile: 'EDITIO_TYPICA_1970', category: 'sourceDataCheck' },
+            { validate: 'proprium-de-sanctis-2002', sourceFile: 'EDITIO_TYPICA_2002', category: 'sourceDataCheck' },
+        ],
+        years: [1970],
+        unitTests: [],
+    },
+    sourceDataResults: [
+        { id: '.proprium-de-sanctis-1970.step-exists', selector: '.proprium-de-sanctis-1970.step-exists', status: 'success', message: null, test: null },
+        ...errors.map((e, i) => ({ id: e.selector ?? `unaddressed-${i}`, selector: e.selector, status: 'error', message: e.message, test: null })),
+    ],
+    calendarDataResults: [],
+    unitTestResults: [],
+});
+
+const replay = async (page: import('@playwright/test').Page, file: string): Promise<void> => {
+    await page.goto('/');
+    await page.waitForSelector('#pastRunsSelect');
+    await page.waitForSelector('.sourcedata-tests > div');
+    await page.selectOption('#pastRunsSelect', file);
+};
+
+test('a replayed run lists its stored failures', async ({ page, request }) => {
+    const file = await seedStoredRun(request, runWithFailures(1, [
+        { selector: '.proprium-de-sanctis-2002.step-parses', message: 'seeded parse failure' },
+    ]));
+    await replay(page, file);
+
+    await expect(page.locator('#failedCount')).toHaveText('1');
+    await expect(page.locator('#failureBinCount')).toHaveText('1 failed');
+    await expect(page.locator('#failureBinButton')).toHaveClass(/btn-danger/);
+    const list = page.locator('#failureBinList');
+    await expect(list).toContainText('seeded parse failure');
+    // Found its card, so it carries the card's labels and a way back to it.
+    await expect(list).toContainText('proprium-de-sanctis-2002 · parses');
+    await expect(list.locator('a', { hasText: 'Show in grid' })).toHaveCount(1);
+    await expect(list.locator('[data-section]')).toHaveAttribute('data-section', 'VALIDATE SOURCE DATA');
+    // The bar is full and the feed stays empty: a saved run is finished, not running.
+    await expect(page.locator('#total-tests-count')).toHaveText('9');
+    await expect(page.locator('#runProgressText')).toHaveText('9 / 9');
+    await expect(page.locator('#runProgress')).toHaveAttribute('aria-valuenow', '9');
+    await expect(page.locator('#runProgress')).toHaveAttribute('aria-valuemax', '9');
+    await expect(page.locator('#runFeed > li')).toHaveCount(0);
+});
+
+test('a replayed run with unrecorded failures shows the "N more" entry and its bin equals #failedCount', async ({ page, request }) => {
+    // Four counted, two recorded — one of them with no selector, as cardless failures were stored.
+    const file = await seedStoredRun(request, runWithFailures(4, [
+        { selector: '.proprium-de-sanctis-2002.step-parses', message: 'seeded parse failure' },
+        { selector: null, message: 'seeded cardless failure' },
+    ]));
+    await replay(page, file);
+
+    await expect(page.locator('#failedCount')).toHaveText('4');
+    const failedCount = (await page.locator('#failedCount').textContent())?.trim();
+    await expect(page.locator('#failureBinCount')).toHaveText(`${failedCount} failed`);
+    const list = page.locator('#failureBinList');
+    await expect(list).toContainText('seeded parse failure');
+    // No card: its phase and stored message, with "unknown" for what a card would have told.
+    await expect(list).toContainText('seeded cardless failure');
+    await expect(list).toContainText('unknown · unknown');
+    await expect(list.locator('a', { hasText: 'Show in grid' })).toHaveCount(1);
+    await expect(list).toContainText('2 more failures were counted in this run but not recorded');
+    await expect(page.locator('#runProgressText')).toHaveText('9 / 9');
+});
+
+test('returning to Live empties the bin', async ({ page, request }) => {
+    const file = await seedStoredRun(request, runWithFailures(3, [
+        { selector: '.proprium-de-sanctis-2002.step-parses', message: 'seeded parse failure' },
+    ]));
+    await replay(page, file);
+    await expect(page.locator('#failureBinCount')).toHaveText('3 failed');
+
+    await page.selectOption('#pastRunsSelect', '');
+    await expect(page.locator('#failureBinCount')).toHaveText('0 failed');
+    await expect(page.locator('#failureBinButton')).toHaveClass(/btn-secondary/);
+    await expect(page.locator('#failureBinList')).not.toContainText('seeded parse failure');
+    await expect(page.locator('#failureBinList')).toContainText('No failures.');
+});
+
+test('one unrecorded failure reads in the singular', async ({ page, request }) => {
+    const file = await seedStoredRun(request, runWithFailures(2, [
+        { selector: '.proprium-de-sanctis-2002.step-parses', message: 'seeded parse failure' },
+    ]));
+    await replay(page, file);
+
+    await expect(page.locator('#failureBinCount')).toHaveText('2 failed');
+    await expect(page.locator('#failureBinList')).toContainText('1 more failure was counted in this run but not recorded');
+});
+
+test('a replay after a live run shows the stored run alone: an empty feed and only its failures', async ({ page, request }) => {
+    const file = await seedStoredRun(request, runWithFailures(1, [
+        { selector: '.proprium-de-sanctis-2002.step-parses', message: 'seeded parse failure' },
+    ]));
+    await installReplyingWebSocketStub(page);
+    // The live run's first `validates` reply fails, so its bin has an entry the replay must not keep.
+    await page.addInitScript(() => {
+        type Frame = { type?: string; step?: string; status?: string; text?: string };
+        type StubCtor = new (url: string) => { deliver(frame: Frame): void };
+        const w = window as unknown as { WebSocket: StubCtor };
+        const Base = w.WebSocket;
+        let injected = false;
+        w.WebSocket = class extends Base {
+            deliver(frame: Frame): void {
+                if (!injected && frame.type === 'success' && frame.step === 'validates') {
+                    injected = true;
+                    super.deliver({ ...frame, type: 'error', status: 'fail', text: 'live run failure' });
+                    return;
+                }
+                super.deliver(frame);
+            }
+        } as StubCtor;
+    });
+    await page.goto('/');
+    const startBtn = page.locator('#startTestRunnerBtn');
+    await expect(startBtn).toBeEnabled({ timeout: 20000 });
+    await startBtn.click();
+    await expect(page.locator('#startTestRunnerBtnLbl')).toHaveText('Tests Complete', { timeout: 60000 });
+    await expect(page.locator('#runFeed > li')).toHaveCount(3);
+    await expect(page.locator('#failureBinList')).toContainText('live run failure');
+
+    await page.selectOption('#pastRunsSelect', file);
+    await expect(page.locator('#failedCount')).toHaveText('1');
+    await expect(page.locator('#failureBinCount')).toHaveText('1 failed');
+    await expect(page.locator('#runFeed > li')).toHaveCount(0);
+    await expect(page.locator('#failureBinList')).toContainText('seeded parse failure');
+    await expect(page.locator('#failureBinList')).not.toContainText('live run failure');
 });
