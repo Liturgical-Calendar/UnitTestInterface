@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:27+0000\n"
+"POT-Creation-Date: 2026-12-17 18:35+0000\n"
 "PO-Revision-Date: 2026-12-17 16:35+0000\n"
 "Last-Translator: OpenAI <noreply-mt-openai@weblate.org>\n"
 "Language-Team: French <https://translate.johnromanodorazio.com/projects/"
@@ -221,13 +221,13 @@ msgid "Test run progress"
 msgstr "Progression du test"
 
 #. translators: %1$s: steps finished so far; %2$s: steps in the whole run
-#: index.php:181 layout/footer.php:105
+#: index.php:181 layout/footer.php:106
 #, php-format
 msgid "%1$s / %2$s"
 msgstr "%1$s / %2$s"
 
 #. translators: %d: the number of failed steps
-#: index.php:193 layout/footer.php:93
+#: index.php:193 layout/footer.php:94
 #, php-format
 msgid "%d failed"
 msgid_plural "%d failed"
@@ -264,46 +264,47 @@ msgstr "Échecs"
 msgid "Loading…"
 msgstr "Chargement…"
 
-#: layout/footer.php:65
+#: layout/footer.php:66
 msgid "Liturgical Rite"
 msgstr "Rite liturgique"
 
-#: layout/footer.php:66
+#: layout/footer.php:67
 msgid "Liturgical Calendar"
 msgstr "Calendrier liturgique"
 
-#: layout/footer.php:94
+#: layout/footer.php:95
 msgid "A reply from the server could not be read"
 msgstr "Impossible de lire une réponse du serveur"
 
-#: layout/footer.php:95
+#: layout/footer.php:96
 msgid "No reply from the server"
 msgstr "Aucune réponse du serveur"
 
 #. translators: %d: the number of failures counted in a saved run that have no stored details
-#: layout/footer.php:99
+#: layout/footer.php:100
 #, php-format
 msgid "%d more failure was counted in this run but not recorded"
 msgid_plural "%d more failures were counted in this run but not recorded"
-msgstr[0] "%d autres échecs ont été comptés lors de ce test, mais non enregistrés"
+msgstr[0] ""
+"%d autres échecs ont été comptés lors de ce test, mais non enregistrés"
 msgstr[1] ""
 "%d autres erreurs ont été comptabilisées lors de cette exécution, mais n’ont "
 "pas été enregistrées"
 
-#: layout/footer.php:101
+#: layout/footer.php:102
 msgid "Show in grid"
 msgstr "Afficher dans la grille"
 
-#: layout/footer.php:102
+#: layout/footer.php:103
 msgid "No failures."
 msgstr "Aucun échec."
 
-#: layout/footer.php:103
+#: layout/footer.php:104
 msgid "unknown"
 msgstr "inconnu"
 
 #. translators: what a screen reader hears during a run. %1$s: the progress, e.g. "3,412 / 5,060"; %2$s: the failed count, e.g. "4 failed"
-#: layout/footer.php:107
+#: layout/footer.php:108
 #, php-format
 msgid "%1$s, %2$s"
 msgstr "%1$s, %2$s"
