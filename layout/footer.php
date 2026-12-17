@@ -2,6 +2,7 @@
 
 // Note: dotenv is loaded in layout/head.php, no need to reload here
 
+use LiturgicalCalendar\UnitTestInterface\AssetVersions;
 use LiturgicalCalendar\UnitTestInterface\JwtAuth;
 
 include_once('layout/disclaimer.php');
@@ -117,26 +118,9 @@ $pluralForms = static function (callable $forN) use ($i18n): array {
         });
     </script>
 <?php
-// The two runner pages mount liturgy-components-js controls (issue #48). The import map must
-// precede the first module load, which is the page script emitted immediately below.
-//
-// In development the specifier resolves to a symlink at assets/components-js, so a local
-// checkout of the library is picked up without publishing; in every other environment it
-// resolves to a pinned CDN build. Mirrors LiturgicalCalendarFrontend/layout/footer.php.
-if (in_array($pageName, ['index', 'resources'], true)) {
-    $componentsJsUrl = ($_ENV['APP_ENV'] ?? 'production') === 'development'
-        ? './assets/components-js/index.js'
-        : 'https://cdn.jsdelivr.net/npm/@liturgical-calendar/components-js@2.7.0/+esm';
-    echo '<script type="importmap">'
-        . json_encode(
-            ['imports' => ['@liturgical-calendar/components-js' => $componentsJsUrl]],
-            JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT
-        )
-        . '</script>';
-}
-
+// The import map these modules resolve through is emitted in layout/head.php.
 if (file_exists("assets/js/{$pageName}.js")) {
-    echo "<script type=\"module\" src=\"assets/js/{$pageName}.js\"></script>";
+    echo '<script type="module" src="' . htmlspecialchars(AssetVersions::url("assets/js/{$pageName}.js"), ENT_QUOTES) . '"></script>';
 }
 ?></body>
 </html>
