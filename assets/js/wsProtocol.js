@@ -234,6 +234,51 @@ export const testAppliesToRite = ( unitTest, rite ) =>
     inRiteScope( unitTest.applies_to ?? unitTest.appliesTo ?? {}, rite );
 
 /**
+ * Whether a calendar lies inside one calendar-scope object: a test's `applies_to`, its `excludes`,
+ * or the legacy `filter` that `excludes` replaced.
+ *
+ * A national scope also covers that nation's dioceses, since `nationalCalendar` is the parent
+ * nation when a diocese is selected. A diocesan scope covers only a selected diocese.
+ *
+ * @param {Object} scope - The scope object.
+ * @param {{category: string, calendar: string, nationalCalendar: ?string}} target - The selected calendar.
+ * @returns {?boolean} null when the scope names no calendar (a rite-only scope), else whether the
+ *     target lies inside it.
+ */
+const calendarInScope = ( scope, { category, calendar, nationalCalendar } ) => {
+    const key = CALENDAR_SCOPE_KEYS.find( k => Object.hasOwn( scope, k ) );
+    switch ( key ) {
+        case 'national_calendar':
+            return nationalCalendar === scope.national_calendar;
+        case 'national_calendars':
+            return scope.national_calendars.includes( nationalCalendar );
+        case 'diocesan_calendar':
+            return category === 'diocesancalendar' && calendar === scope.diocesan_calendar;
+        case 'diocesan_calendars':
+            return category === 'diocesancalendar' && scope.diocesan_calendars.includes( calendar );
+        default:
+            return null;
+    }
+};
+
+/**
+ * Whether a unit test applies to the selected calendar: inside its `applies_to` (or legacy
+ * `appliesTo`) when that names a calendar, and not inside its `excludes` (or legacy `filter`).
+ *
+ * The rite is checked separately, by {@link testAppliesToRite}.
+ *
+ * @param {Object} unitTest - The unit test definition.
+ * @param {{category: string, calendar: string, nationalCalendar: ?string}} target - The selected calendar.
+ * @returns {boolean}
+ */
+export const testAppliesToCalendar = ( unitTest, target ) => {
+    if ( false === calendarInScope( unitTest.applies_to ?? unitTest.appliesTo ?? {}, target ) ) {
+        return false;
+    }
+    return true !== calendarInScope( unitTest.excludes ?? unitTest.filter ?? {}, target );
+};
+
+/**
  * The self-describing contract this client speaks — LiturgicalCalendarAPI#806.
  *
  * Declared on a message only when the server's `hello` frame says it reads this version; see
