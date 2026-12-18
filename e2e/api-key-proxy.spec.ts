@@ -99,25 +99,36 @@ test.afterEach(() => {
 });
 
 /** Load a runner page and collect everything the browser requested and every same-origin script. */
-const loadPage = async (page: Page, app: string, stub: string, pagePath: string) => {
+const loadPage = async (page: Page, app: string, pagePath: string) => {
     const requested: string[] = [];
     const proxied: { route: string, status: number }[] = [];
     const scripts: string[] = [];
+    const reads: Promise<void>[] = [];
     page.on('request', (req) => requested.push(req.url()));
-    page.on('response', async (res) => {
+    page.on('response', (res) => {
         const url = res.url();
         const m = url.match(/\/api-proxy\.php\/(\w+)/);
         if (m) {
             proxied.push({ route: m[1], status: res.status() });
         }
         if (url.startsWith(app) && /\.js(\?|$)/.test(url)) {
-            scripts.push(await res.text());
+            reads.push(
+                res.text().then(
+                    (text) => {
+                        scripts.push(text);
+                    },
+                    () => {
+                        // A redirected or aborted response has no body to read.
+                    }
+                )
+            );
         }
     });
     const html = await (await page.request.get(`${app}${pagePath}`)).text();
     await page.goto(`${app}${pagePath}`);
     await page.waitForLoadState('networkidle');
-    return { html, requested, proxied, scripts, stubOrigin: stub };
+    await Promise.all(reads);
+    return { html, requested, proxied, scripts };
 };
 
 for (const [name, pagePath, routes] of [
@@ -126,14 +137,14 @@ for (const [name, pagePath, routes] of [
 ] as const) {
     test(`${name} reads its keyed routes through the proxy, which attaches the key`, async ({ page }) => {
         const { app, stub } = await startStack({ API_PROXY_ENABLED: 'true', LITCAL_API_KEY: KEY });
-        const seen = await loadPage(page, app, stub, pagePath);
+        const seen = await loadPage(page, app, pagePath);
 
         for (const route of routes) {
             expect(seen.proxied.filter((p) => p.route === route).map((p) => p.status), route).toContain(200);
         }
         // Nothing keyed went to the API from the browser.
         // (`/auth/*` needs no key and is called by the browser directly; it is not a keyed route.)
-        expect(seen.requested.filter((u) => u.startsWith(seen.stubOrigin) && false === u.includes('/auth/'))).toEqual([]);
+        expect(seen.requested.filter((u) => u.startsWith(stub) && false === u.includes('/auth/'))).toEqual([]);
         // And nothing unkeyed reached the API at all: the stub saw only keyed requests.
         // (`/` is this spec's own readiness probe.)
         const log = stubLog().filter((l) => '/' !== l.path && false === l.path.includes('/auth/'));
@@ -141,6 +152,14 @@ for (const [name, pagePath, routes] of [
         expect(log.filter((l) => false === l.keyed)).toEqual([]);
         for (const route of routes) {
             expect(log.map((l) => l.path), route).toContain(`/${route}`);
+        }
+        if ('/' === pagePath) {
+            // index.php's only /calendars request is the library's (ApiClient.init), so this proves
+            // components-js really loaded and ran through the proxy, rather than the page passing
+            // because a CDN failure left the controls unbuilt.
+            expect(log.filter((l) => '/calendars' === l.path)).toHaveLength(1);
+            expect(await page.locator('#riteSelect option').count()).toBeGreaterThan(0);
+            expect(await page.locator('#APICalendarSelect').count()).toBe(1);
         }
         // The system key is never delivered to the browser.
         expect(seen.html).not.toMatch(KEY_PATTERN);
