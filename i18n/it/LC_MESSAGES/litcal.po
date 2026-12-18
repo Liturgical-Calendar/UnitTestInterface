@@ -2,14 +2,14 @@
 # Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
 # This file is distributed under the same license as the PACKAGE package.
 # OpenAI <noreply-mt-openai@weblate.org>, 2025, 2026.
-# "John R. D'Orazio" <priest@johnromanodorazio.com>, 2025.
+# "John R. D'Orazio" <priest@johnromanodorazio.com>, 2025, 2026.
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-18 07:26+0000\n"
-"PO-Revision-Date: 2026-12-17 16:35+0000\n"
-"Last-Translator: OpenAI <noreply-mt-openai@weblate.org>\n"
+"PO-Revision-Date: 2026-12-18 12:50+0000\n"
+"Last-Translator: \"John R. D'Orazio\" <priest@johnromanodorazio.com>\n"
 "Language-Team: Italian <https://translate.johnromanodorazio.com/projects/"
 "liturgical-calendar/unit-test-interface/it/>\n"
 "Language: it\n"
@@ -237,7 +237,7 @@ msgstr "Mostra tutti i controlli"
 
 #: layout/failureBinPanel.php:10
 msgid "Failures"
-msgstr "Guasti"
+msgstr "Errori"
 
 #: layout/footer.php:66
 msgid "Liturgical Rite"
@@ -252,8 +252,8 @@ msgstr "Calendario Liturgico"
 #, php-format
 msgid "%d failed"
 msgid_plural "%d failed"
-msgstr[0] "%d non riuscita"
-msgstr[1] "%d non riuscito"
+msgstr[0] "%d non superato"
+msgstr[1] "%d non superati"
 
 #: layout/footer.php:95
 msgid "A reply from the server could not be read"
@@ -268,10 +268,9 @@ msgstr "Nessuna risposta dal server"
 #, php-format
 msgid "%d more failure was counted in this run but not recorded"
 msgid_plural "%d more failures were counted in this run but not recorded"
-msgstr[0] ""
-"%d altro guasto è stato conteggiato in questa esecuzione ma non registrato"
+msgstr[0] "%d altro errore è stato contato in questa esecuzione ma non registrato"
 msgstr[1] ""
-"%d altri guasti sono stati conteggiati in questa esecuzione ma non registrati"
+"%d altri errori sono stati contati in questa esecuzione ma non registrati"
 
 #: layout/footer.php:102
 msgid "Show in grid"
@@ -279,7 +278,7 @@ msgstr "Mostra nella griglia"
 
 #: layout/footer.php:103
 msgid "No failures."
-msgstr "Nessun guasto."
+msgstr "Nessun errore."
 
 #: layout/footer.php:104
 msgid "unknown"
@@ -303,7 +302,7 @@ msgstr "Avanzamento dell’esecuzione di test"
 
 #: layout/runSummary.php:33
 msgid "Show failures"
-msgstr "Mostra guasti"
+msgstr "Mostra errori"
 
 #: layout/topnavbar.php:17
 msgid "Calendars"
