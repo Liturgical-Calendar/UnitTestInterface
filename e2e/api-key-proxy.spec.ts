@@ -75,11 +75,14 @@ const startStack = async (appEnv: Record<string, string>): Promise<{ app: string
 
     const appPort = await freePort();
     // Multi-worker: api-proxy.php holds a worker for its blocking upstream call.
-    await startPhpServer(['-t', REPO_ROOT], {
+    await startPhpServer(['-t', REPO_ROOT, path.join(REPO_ROOT, 'dev-router.php')], {
         APP_ENV: 'production',
         API_PROTOCOL: 'http',
         API_HOST: '127.0.0.1',
         API_PORT: String(stubPort),
+        // Explicit, so the repository's .env files cannot point the proxy elsewhere or add a base path.
+        API_INTERNAL_URL: '',
+        API_BASE_PATH: '',
         ...appEnv,
     }, appPort, 6);
     return { app: `http://127.0.0.1:${appPort}`, stub: `http://127.0.0.1:${stubPort}` };
