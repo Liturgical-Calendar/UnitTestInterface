@@ -139,7 +139,7 @@ export default defineConfig({
             // which surfaces as an intermittent "Execution context was destroyed" rather than as
             // anything that names the real cause. Anyone serving this app by hand wants the same
             // (see README).
-            command: `PHP_CLI_SERVER_WORKERS=6 php -S ${new URL(process.env.FRONTEND_URL || 'http://127.0.0.1:3003').host}`,
+            command: `PHP_CLI_SERVER_WORKERS=6 php -S ${new URL(process.env.FRONTEND_URL || 'http://127.0.0.1:3003').host} dev-router.php`,
             url: process.env.FRONTEND_URL || 'http://127.0.0.1:3003',
             reuseExistingServer: !process.env.CI,
             timeout: 60 * 1000,

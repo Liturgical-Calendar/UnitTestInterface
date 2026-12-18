@@ -57,12 +57,39 @@ so local changes to PHP / JS / assets are picked up live without rebuilding the 
 
    ```bash
    composer install
-   PHP_CLI_SERVER_WORKERS=6 php -S localhost:3003
+   PHP_CLI_SERVER_WORKERS=6 php -S localhost:3003 dev-router.php
    ```
+
+   The `dev-router.php` router script makes the built-in server answer 404 for any dotfile path. Without it, `php -S` serves
+   `/.env.local` and `/.env.development` — which hold `LITCAL_API_KEY` — to anyone who can reach the port. The built-in server
+   is for local development only: keep it bound to `localhost` and never expose it on a network.
 
 If either the Liturgical Calendar API or the Websocket Server are running on ports other than the defaults (`8000` and `8082`),
 you will need to adjust the `API_PROTOCOL`, `API_HOST`, `API_PORT` and `WS_PROTOCOL`, `WS_HOST`, `WS_PORT` environment variables
 in an `.env.local` file (or in an `.env.development` file for the development environment). See the `.env.example` file for more defaults.
+
+### When the API requires API keys
+
+If the API runs with `REQUIRE_API_KEY=true`, data requests without a valid key are answered with 401
+(`/auth/*` and `OPTIONS` preflights need no key). A key delivered to a browser is public, so this interface
+never sends one from the page: it must be run with the server-side proxy on.
+
+1. Set `API_PROXY_ENABLED=true`. The pages then read `/calendars`, `/tests`, `/missals` and `/validations`
+   from `api-proxy.php` on this same origin, which adds the key server-side.
+   The pages request paths such as `api-proxy.php/calendars`, so the web server must populate `PATH_INFO` (PHP's built-in
+   server does). To check routing before blaming the key, request `api-proxy.php/calendars` directly: a 404 reading
+   `Received: (none)` means `PATH_INFO` is absent (a routing problem, not an API-key one) and the query form
+   `api-proxy.php?route=calendars` can be used to diagnose the proxy itself. Only a 503 from the **path form**
+   (`api-proxy.php/calendars`, with the proxy still disabled) confirms the routing the pages need: the query form can answer
+   503 even when `PATH_INFO` is absent.
+2. Set `LITCAL_API_KEY` to a **system key**, minted with `mint-official-key.php` in the API repository
+   (format `litcal_live_` or `litcal_test_` followed by 32 lowercase hex characters). It stays on the server and is
+   never written into a page or a script.
+3. Set `WS_API_KEY` in the **API's** environment (not here), so that the WebSocket test server can authenticate
+   its own calls to the API. The runner sends the real API URLs to that server as each check's `sourceFile`,
+   so those checks do not go through the proxy.
+
+With the proxy off, a key-requiring API answers the pages' requests with 401.
 
 > [!IMPORTANT]
 > **WSL2 users (browser on Windows):** set `WS_HOST=127.0.0.1` instead of `localhost` when running the websocket server natively.
