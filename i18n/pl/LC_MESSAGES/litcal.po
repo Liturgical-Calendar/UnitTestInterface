@@ -1,15 +1,15 @@
 # SOME DESCRIPTIVE TITLE.
 # Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
 # This file is distributed under the same license as the PACKAGE package.
-# "John R. D'Orazio" <priest@johnromanodorazio.com>, 2025.
+# "John R. D'Orazio" <priest@johnromanodorazio.com>, 2025, 2026.
 # OpenAI <noreply-mt-openai@weblate.org>, 2025, 2026.
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-18 07:26+0000\n"
-"PO-Revision-Date: 2026-12-17 16:35+0000\n"
-"Last-Translator: OpenAI <noreply-mt-openai@weblate.org>\n"
+"PO-Revision-Date: 2026-12-18 12:50+0000\n"
+"Last-Translator: \"John R. D'Orazio\" <priest@johnromanodorazio.com>\n"
 "Language-Team: Polish <https://translate.johnromanodorazio.com/projects/"
 "liturgical-calendar/unit-test-interface/pl/>\n"
 "Language: pl\n"
@@ -254,9 +254,9 @@ msgstr "Kalendarz liturgiczny"
 #, php-format
 msgid "%d failed"
 msgid_plural "%d failed"
-msgstr[0] "%dnieudane"
+msgstr[0] "%d nieudany"
 msgstr[1] "%d nieudane"
-msgstr[2] "%d nie powiodło się"
+msgstr[2] "%d nieudanych"
 
 #: layout/footer.php:95
 msgid "A reply from the server could not be read"
@@ -271,14 +271,10 @@ msgstr "Brak odpowiedzi z serwera"
 #, php-format
 msgid "%d more failure was counted in this run but not recorded"
 msgid_plural "%d more failures were counted in this run but not recorded"
-msgstr[0] ""
-"%d więcej nieudanej próby zostało zliczone w tym uruchomieniu, ale nie "
-"zapisano"
-msgstr[1] ""
-"%d więcej nieudanych prób zostało zliczone w tym uruchomieniu, ale nie "
-"zapisano"
+msgstr[0] "%d kolejny błąd został policzony w tym przebiegu, ale nie zapisany"
+msgstr[1] "%d kolejne błędy zostały policzone w tym przebiegu, ale nie zapisane"
 msgstr[2] ""
-"%d Więcej niepowodzeń policzono w tym uruchomieniu, ale ich nie zapisano"
+"%d kolejnych błędów zostało policzonych w tym przebiegu, ale nie zapisanych"
 
 #: layout/footer.php:102
 msgid "Show in grid"
