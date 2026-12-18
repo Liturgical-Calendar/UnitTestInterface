@@ -11,9 +11,17 @@
  * Usage: php -S localhost:3003 dev-router.php
  */
 
-$path = rawurldecode(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 
-foreach (explode('/', $path) as $segment) {
+// parse_url() gives null for `//.env.local` and false for `///.env.local`: refuse what it cannot
+// parse instead of falling back to `/`, which would let those requests through to the native handler.
+if (!is_string($path)) {
+    http_response_code(404);
+    echo 'Not Found';
+    return true;
+}
+
+foreach (explode('/', rawurldecode($path)) as $segment) {
     if ('' !== $segment && '.' === $segment[0]) {
         http_response_code(404);
         echo 'Not Found';

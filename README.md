@@ -79,8 +79,9 @@ never sends one from the page: it must be run with the server-side proxy on.
    The pages request paths such as `api-proxy.php/calendars`, so the web server must populate `PATH_INFO` (PHP's built-in
    server does). To check routing before blaming the key, request `api-proxy.php/calendars` directly: a 404 reading
    `Received: (none)` means `PATH_INFO` is absent (a routing problem, not an API-key one) and the query form
-   `api-proxy.php?route=calendars` can be used to diagnose; with the proxy still disabled, a 503 naming `"route": "calendars"`
-   means routing works.
+   `api-proxy.php?route=calendars` can be used to diagnose the proxy itself. Only a 503 from the **path form**
+   (`api-proxy.php/calendars`, with the proxy still disabled) confirms the routing the pages need: the query form can answer
+   503 even when `PATH_INFO` is absent.
 2. Set `LITCAL_API_KEY` to a **system key**, minted with `mint-official-key.php` in the API repository
    (format `litcal_live_` or `litcal_test_` followed by 32 lowercase hex characters). It stays on the server and is
    never written into a page or a script.
