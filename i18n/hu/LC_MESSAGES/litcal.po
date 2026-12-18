@@ -2,14 +2,14 @@
 # Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
 # This file is distributed under the same license as the PACKAGE package.
 # OpenAI <noreply-mt-openai@weblate.org>, 2025, 2026.
-# "John R. D'Orazio" <priest@johnromanodorazio.com>, 2025.
+# "John R. D'Orazio" <priest@johnromanodorazio.com>, 2025, 2026.
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-27 13:30+0000\n"
-"PO-Revision-Date: 2026-08-29 11:05+0000\n"
-"Last-Translator: OpenAI <noreply-mt-openai@weblate.org>\n"
+"POT-Creation-Date: 2026-12-18 07:26+0000\n"
+"PO-Revision-Date: 2026-12-18 12:50+0000\n"
+"Last-Translator: \"John R. D'Orazio\" <priest@johnromanodorazio.com>\n"
 "Language-Team: Hungarian <https://translate.johnromanodorazio.com/projects/"
 "liturgical-calendar/unit-test-interface/hu/>\n"
 "Language: hu\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 5.15.2\n"
+"X-Generator: Weblate 2026.8.1\n"
 
 #: components/login-modal.php:6
 msgid "Session Expiring"
@@ -36,7 +36,7 @@ msgstr "Munkamenet meghosszabbítása"
 msgid "Session Expired"
 msgstr "Lejárt a munkamenet"
 
-#: components/login-modal.php:32
+#: components/login-modal.php:32 layout/failureBinPanel.php:11
 msgid "Close"
 msgstr "Bezárás"
 
@@ -195,47 +195,111 @@ msgstr "Nincs engedélyed tesztek futtatására."
 msgid "Run Tests"
 msgstr "Teszteket futtat"
 
-#: index.php:157 index.php:181 index.php:218 index.php:248 resources.php:154
-#: resources.php:180 resources.php:208
+#: index.php:157 index.php:184 index.php:225 index.php:255 resources.php:154
+#: resources.php:183 resources.php:211
 msgid "Successful:"
 msgstr "Sikeres:"
 
-#: index.php:160 index.php:184 index.php:221 index.php:251 resources.php:157
-#: resources.php:183 resources.php:211
+#: index.php:160 index.php:187 index.php:228 index.php:258 resources.php:157
+#: resources.php:186 resources.php:214
 msgid "Failed:"
 msgstr "Sikertelen:"
 
-#: index.php:164 index.php:188 index.php:225 index.php:255 resources.php:161
-#: resources.php:187 resources.php:215
+#: index.php:164 index.php:191 index.php:232 index.php:262 resources.php:161
+#: resources.php:190 resources.php:218
 #, php-format
 msgid "Time (%s):"
 msgstr "Idő (%s):"
 
-#: index.php:177
+#: index.php:174 index.php:180
 msgid "VALIDATE SOURCE DATA"
 msgstr "ÉRVÉNYESÍTSE A FORRÁSADATOKAT"
 
 #. translators: %1$s: first year of the range; %2$s: last year of the range. Both are filled in by JavaScript and depend on the selected liturgical rite.
-#: index.php:209
+#: index.php:205 index.php:216
 #, php-format
 msgid "VALIDATE CALENDAR DATA FOR YEARS FROM %1$s UNTIL %2$s"
 msgstr "Érvényesítse a naptár adatokat a %1$s évtől %2$s évig"
 
-#: index.php:243
+#: index.php:243 index.php:250
 msgid "EXECUTE ACCURACY TESTS FOR SPECIFIC EVENTS"
 msgstr "VÉGREHAJTSA A PONTOSSÁGI TESZTEKET ADOTT ESEMÉNYEKRE"
 
-#: index.php:276 resources.php:235
+#: index.php:285 resources.php:240
 msgid "Loading…"
 msgstr "Betöltés…"
 
-#: layout/footer.php:65
+#: layout/allChecksToggle.php:9
+msgid "Show all checks"
+msgstr "Összes ellenőrzés megjelenítése"
+
+#: layout/failureBinPanel.php:10
+msgid "Failures"
+msgstr "Hibák"
+
+#: layout/footer.php:66
 msgid "Liturgical Rite"
 msgstr "Liturgikus szertartás"
 
-#: layout/footer.php:66
+#: layout/footer.php:67
 msgid "Liturgical Calendar"
 msgstr "Liturgikus Naptár"
+
+#. translators: %d: the number of failed steps
+#: layout/footer.php:94 layout/runSummary.php:32
+#, php-format
+msgid "%d failed"
+msgid_plural "%d failed"
+msgstr[0] "%d sikertelen"
+msgstr[1] "%d sikertelen"
+
+#: layout/footer.php:95
+msgid "A reply from the server could not be read"
+msgstr "A szervertől érkező választ nem sikerült olvasni"
+
+#: layout/footer.php:96
+msgid "No reply from the server"
+msgstr "Nincs válasz a szervertől"
+
+#. translators: %d: the number of failures counted in a saved run that have no stored details
+#: layout/footer.php:100
+#, php-format
+msgid "%d more failure was counted in this run but not recorded"
+msgid_plural "%d more failures were counted in this run but not recorded"
+msgstr[0] "Ebben a futásban további %d hibát számoltunk, de nem rögzítettük"
+msgstr[1] "Ebben a futásban további %d hibát számoltunk, de nem rögzítettük"
+
+#: layout/footer.php:102
+msgid "Show in grid"
+msgstr "Megjelenítés rácson"
+
+#: layout/footer.php:103
+msgid "No failures."
+msgstr "Nincsenek hibák."
+
+#: layout/footer.php:104
+msgid "unknown"
+msgstr "ismeretlen"
+
+#. translators: %1$s: steps finished so far; %2$s: steps in the whole run
+#: layout/footer.php:106 layout/runSummary.php:20
+#, php-format
+msgid "%1$s / %2$s"
+msgstr "%1$s / %2$s"
+
+#. translators: what a screen reader hears during a run. %1$s: the progress, e.g. "3,412 / 5,060"; %2$s: the failed count, e.g. "4 failed"
+#: layout/footer.php:108
+#, php-format
+msgid "%1$s, %2$s"
+msgstr "%1$s, %2$s"
+
+#: layout/runSummary.php:14
+msgid "Test run progress"
+msgstr "Teszt futás folyamat"
+
+#: layout/runSummary.php:33
+msgid "Show failures"
+msgstr "Hibák megjelenítése"
 
 #: layout/topnavbar.php:17
 msgid "Calendars"
@@ -257,11 +321,11 @@ msgstr "LitCal Projekt"
 msgid "WebSocket connection status"
 msgstr "WebSocket kapcsolat állapota"
 
-#: resources.php:175
+#: resources.php:171 resources.php:178
 msgid "API Paths"
 msgstr "API Utak"
 
-#: resources.php:204
+#: resources.php:201 resources.php:207
 msgid "Source data"
 msgstr "Forrásadatok"
 

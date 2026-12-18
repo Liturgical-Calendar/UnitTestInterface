@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-27 13:30+0000\n"
-"PO-Revision-Date: 2026-08-29 14:08+0000\n"
+"POT-Creation-Date: 2026-12-18 07:26+0000\n"
+"PO-Revision-Date: 2026-12-18 12:50+0000\n"
 "Last-Translator: \"John R. D'Orazio\" <priest@johnromanodorazio.com>\n"
 "Language-Team: Slovak <https://translate.johnromanodorazio.com/projects/"
 "liturgical-calendar/unit-test-interface/sk/>\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
-"X-Generator: Weblate 5.15.2\n"
+"X-Generator: Weblate 2026.8.1\n"
 
 #: components/login-modal.php:6
 msgid "Session Expiring"
@@ -36,7 +36,7 @@ msgstr "Predĺžiť reláciu"
 msgid "Session Expired"
 msgstr "Relácia vypršala"
 
-#: components/login-modal.php:32
+#: components/login-modal.php:32 layout/failureBinPanel.php:11
 msgid "Close"
 msgstr "Zavrieť"
 
@@ -196,47 +196,114 @@ msgstr "Nemáš povolenie na vykonávanie testov."
 msgid "Run Tests"
 msgstr "Spustiť testy"
 
-#: index.php:157 index.php:181 index.php:218 index.php:248 resources.php:154
-#: resources.php:180 resources.php:208
+#: index.php:157 index.php:184 index.php:225 index.php:255 resources.php:154
+#: resources.php:183 resources.php:211
 msgid "Successful:"
 msgstr "Úspešné:"
 
-#: index.php:160 index.php:184 index.php:221 index.php:251 resources.php:157
-#: resources.php:183 resources.php:211
+#: index.php:160 index.php:187 index.php:228 index.php:258 resources.php:157
+#: resources.php:186 resources.php:214
 msgid "Failed:"
 msgstr "Neúspešné:"
 
-#: index.php:164 index.php:188 index.php:225 index.php:255 resources.php:161
-#: resources.php:187 resources.php:215
+#: index.php:164 index.php:191 index.php:232 index.php:262 resources.php:161
+#: resources.php:190 resources.php:218
 #, php-format
 msgid "Time (%s):"
 msgstr "Čas (%s):"
 
-#: index.php:177
+#: index.php:174 index.php:180
 msgid "VALIDATE SOURCE DATA"
 msgstr "OVERIŤ ZDROJOVÉ ÚDAJE"
 
 #. translators: %1$s: first year of the range; %2$s: last year of the range. Both are filled in by JavaScript and depend on the selected liturgical rite.
-#: index.php:209
+#: index.php:205 index.php:216
 #, php-format
 msgid "VALIDATE CALENDAR DATA FOR YEARS FROM %1$s UNTIL %2$s"
 msgstr "SKONTROLOVAŤ ÚDAJE V KALENDÁRI PRE ROKY OD %1$s DO %2$s"
 
-#: index.php:243
+#: index.php:243 index.php:250
 msgid "EXECUTE ACCURACY TESTS FOR SPECIFIC EVENTS"
 msgstr "SPUSTIŤ TESTY PRESNOSTI PRE KONKRÉTNE UDALOSTI"
 
-#: index.php:276 resources.php:235
+#: index.php:285 resources.php:240
 msgid "Loading…"
 msgstr "Načítava sa…"
 
-#: layout/footer.php:65
+#: layout/allChecksToggle.php:9
+msgid "Show all checks"
+msgstr "Zobraziť všetky kontroly"
+
+#: layout/failureBinPanel.php:10
+msgid "Failures"
+msgstr "Zlyhania"
+
+#: layout/footer.php:66
 msgid "Liturgical Rite"
 msgstr "Liturgický obrad"
 
-#: layout/footer.php:66
+#: layout/footer.php:67
 msgid "Liturgical Calendar"
 msgstr "Liturgický kalendár"
+
+#. translators: %d: the number of failed steps
+#: layout/footer.php:94 layout/runSummary.php:32
+#, php-format
+msgid "%d failed"
+msgid_plural "%d failed"
+msgstr[0] "%d neúspešný"
+msgstr[1] "%d neúspešné"
+msgstr[2] "%d neúspešných"
+
+#: layout/footer.php:95
+msgid "A reply from the server could not be read"
+msgstr "Odpoveď zo servera sa nedala načítať"
+
+#: layout/footer.php:96
+msgid "No reply from the server"
+msgstr "Žiadna odpoveď zo servera"
+
+#. translators: %d: the number of failures counted in a saved run that have no stored details
+#: layout/footer.php:100
+#, php-format
+msgid "%d more failure was counted in this run but not recorded"
+msgid_plural "%d more failures were counted in this run but not recorded"
+msgstr[0] "%d ďalšie zlyhanie bolo započítané v tomto behu, ale nebolo zaznamenané"
+msgstr[1] "%d ďalšie zlyhania boli započítané v tomto behu, ale neboli zaznamenané"
+msgstr[2] ""
+"%d ďalších zlyhaní bolo započítaných v tomto behu, ale nebolo zaznamenaných"
+
+#: layout/footer.php:102
+msgid "Show in grid"
+msgstr "Zobraziť v mriežke"
+
+#: layout/footer.php:103
+msgid "No failures."
+msgstr "Žiadne zlyhania."
+
+#: layout/footer.php:104
+msgid "unknown"
+msgstr "neznáme"
+
+#. translators: %1$s: steps finished so far; %2$s: steps in the whole run
+#: layout/footer.php:106 layout/runSummary.php:20
+#, php-format
+msgid "%1$s / %2$s"
+msgstr "%1$s / %2$s"
+
+#. translators: what a screen reader hears during a run. %1$s: the progress, e.g. "3,412 / 5,060"; %2$s: the failed count, e.g. "4 failed"
+#: layout/footer.php:108
+#, php-format
+msgid "%1$s, %2$s"
+msgstr "%1$s, %2$s"
+
+#: layout/runSummary.php:14
+msgid "Test run progress"
+msgstr "Priebeh testu"
+
+#: layout/runSummary.php:33
+msgid "Show failures"
+msgstr "Zobraziť zlyhania"
 
 #: layout/topnavbar.php:17
 msgid "Calendars"
@@ -258,11 +325,11 @@ msgstr "Projekt LitCal"
 msgid "WebSocket connection status"
 msgstr "Stav pripojenia WebSocket"
 
-#: resources.php:175
+#: resources.php:171 resources.php:178
 msgid "API Paths"
 msgstr "Cesty API"
 
-#: resources.php:204
+#: resources.php:201 resources.php:207
 msgid "Source data"
 msgstr "Zdrojové údaje"
 
