@@ -86,25 +86,16 @@ body {
  * Check labels wrap rather than being truncated to a character budget, so they vary in height:
  * `national-calendar-IT` takes one line where `ambrosian-proprium-de-tempore-i18n` takes three.
  *
- * On the Calendars page the grid is a `.check-grid` whose columns are subgrids (index.css), which
- * levels the cards whatever each item's step count. The Resources page keeps the rule below.
- *
- * Each column is a flex column whose label box absorbs the line's spare height. Bootstrap already
- * stretches every column in a grid line to the height of the tallest, and the three cards below
- * the label have identical intrinsic heights, so every label box resolves to the same height —
- * that of the tallest label on the line — and the cards start level across the whole line.
+ * Both the Calendars and the Resources page lay the checks out as a `.check-grid` whose columns are
+ * subgrids, which levels the cards whatever each item's step count and gives the label box the
+ * height of the tallest label on its line. No fixed width or offset is involved: the columns
+ * wrap to whatever the viewport holds.
  *
  * This replaces an `h-25` on the label box, which asked for 25% of a height the label itself
  * helped determine: a three-line label spilled out of the grey box and over the card beneath it
  * instead of enlarging the box. No character budget can fix that either — it is a proxy for pixel
  * width and cannot know that `m` is far wider than `i`.
  */
-.sourcedata-tests:not(.check-grid) > div,
-.resourcedata-tests > div {
-    display: flex;
-    flex-direction: column;
-}
-
 .sourcedata-tests > div > :first-child,
 .resourcedata-tests > div > :first-child {
     flex: 1 0 auto;
@@ -256,4 +247,63 @@ body {
 .wide-tooltip .tooltip-inner a:hover {
     color: #e8d2d2;
     transition: color 300ms 100ms;
+}
+
+/*
+ * Every check on the page, one column per item: its label, then its step cards. Each column spans
+ * five rows of the container (a label and up to four steps, or a year, a calendar and three steps)
+ * and lays its children on those rows as a subgrid, so labels and steps of one grid line share rows:
+ * the tallest label sets the row for the whole line, and an item with three steps beside one with
+ * four starts its cards level instead of being stretched to match. Unused rows have no height.
+ * Widths follow the viewport rather than Bootstrap's twelve columns, so a phone gets a few readable
+ * columns instead of twelve slivers.
+ */
+.check-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+}
+
+.check-grid > div {
+    display: grid;
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+}
+
+/* "Show in grid" from the failure bin: where the card is, for a moment. */
+.card-highlight {
+    position: relative;
+    z-index: 1;
+    outline: 3px solid var(--bs-warning);
+    outline-offset: -3px;
+}
+
+/* The live feed: newest line on top, older ones fading as they move down. */
+.run-feed li {
+    overflow-wrap: anywhere;
+    animation: run-feed-in 0.3s ease-out;
+}
+
+.run-feed li:nth-child(2) {
+    opacity: 0.6;
+}
+
+.run-feed li:nth-child(3) {
+    opacity: 0.3;
+}
+
+@keyframes run-feed-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .run-feed li {
+        animation: none;
+    }
+}
+
+/* Taller than Bootstrap's 30vh bottom sheet, so a long message has room. */
+.failure-bin-panel.offcanvas-bottom {
+    --bs-offcanvas-height: 60vh;
 }

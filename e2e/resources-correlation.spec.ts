@@ -435,9 +435,13 @@ test('a frame arriving after its phase was given up on paints nothing (#64)', as
 
     await giveUpNow(page);
 
+    // The give-up paints every card it abandons red, with the reason: none is left grey.
     const paintedBefore = await page.locator('.resourcedata-tests .card.bg-danger').count();
     const greyBefore = await page.locator('.resourcedata-tests .card.bg-info').count();
-    expect(greyBefore).toBeGreaterThan(0);
+    expect(paintedBefore).toBeGreaterThan(0);
+    expect(greyBefore).toBe(0);
+    await expect(page.locator('.resourcedata-tests .card.bg-danger .error-tooltip').first())
+        .toHaveAttribute('data-bs-title', 'No reply from the server');
 
     await deliverLateFrame(page, {
         type: 'error',
@@ -452,7 +456,7 @@ test('a frame arriving after its phase was given up on paints nothing (#64)', as
     });
     await page.waitForTimeout(200);
 
-    // Nothing moved: the abandoned phase's cards are as the give-up left them.
+    // Nothing moved: the abandoned phase's cards are as the give-up left them (red, not repainted).
     expect(await page.locator('.resourcedata-tests .card.bg-danger').count()).toBe(paintedBefore);
     expect(await page.locator('.resourcedata-tests .card.bg-info').count()).toBe(greyBefore);
 });

@@ -169,3 +169,89 @@ test('"Show in grid" opens the grid and the item\'s section and scrolls the card
     // The highlight is a moment's pointer, not a state.
     await expect(card).toHaveCount(0, { timeout: 4000 });
 });
+
+/**
+ * The Resources page's grid: the same collapsed-on-a-phone, open-on-desktop behaviour, and a cell's
+ * step cards level with its neighbours'. Its source-data labels are the long ones (file paths, ids).
+ */
+test('Resources at 390 px: the grid is closed, and once opened the page has no horizontal scroll', async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await installReplyingWebSocketStub(page);
+    await page.goto('/resources.php');
+    await expect(page.locator('#startTestRunnerBtn')).toBeEnabled({ timeout: 20000 });
+    await expect(page.locator('.sourcedata-tests > div').first()).toBeAttached();
+
+    await expect(page.locator('#allChecks')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Show all checks' })).toHaveAttribute('aria-expanded', 'false');
+
+    await page.getByRole('button', { name: 'Show all checks' }).click();
+    await expect(page.locator('#allChecks')).toBeVisible();
+    await expect(page.locator('#sourceDataTests')).toBeVisible();
+    await page.locator('#resourceDataHeader button').click();
+    await expect(page.locator('#resourceDataTests')).toBeVisible();
+    await expect(page.locator('#sourceDataTests')).toBeHidden();
+    expect(await noHorizontalScroll(page)).toBe(true);
+    await page.locator('#sourceDataHeader button').click();
+    await expect(page.locator('#sourceDataTests')).toBeVisible();
+    // The longest label really is long, and wraps inside its cell.
+    const longest = await page.evaluate(() =>
+        Math.max(...[...document.querySelectorAll('.sourcedata-tests > div > :first-child')].map((el) => (el.textContent ?? '').length)));
+    expect(longest).toBeGreaterThan(20);
+    expect(await noHorizontalScroll(page)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
+});
+
+test('Resources at 1440 px the grid is open', async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await installReplyingWebSocketStub(page);
+    await page.goto('/resources.php');
+    await expect(page.locator('#startTestRunnerBtn')).toBeEnabled({ timeout: 20000 });
+
+    await expect(page.locator('#allChecks')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show all checks' })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#sourceDataTests .step-exists').first()).toBeVisible();
+});
+
+for (const container of ['.resourcedata-tests', '.sourcedata-tests']) {
+    test(`Resources ${container}: cells on one grid line have their step cards on the same rows`, async ({ page }) => {
+        await page.setViewportSize(DESKTOP);
+        await installReplyingWebSocketStub(page);
+        await page.goto('/resources.php');
+        await expect(page.locator('#startTestRunnerBtn')).toBeEnabled({ timeout: 20000 });
+        // Open the section holding the container (the resource-data one starts closed).
+        const panel = page.locator(container).locator('xpath=ancestor::div[contains(@class,"accordion-collapse")]');
+        if (!(await panel.evaluate((el) => el.classList.contains('show')))) {
+            await panel.locator('xpath=preceding-sibling::h2//button').click();
+        }
+        await expect(panel).toBeVisible();
+        // Measure once the accordion's transition is over, not while it is still animating.
+        await expect(panel).not.toHaveClass(/\bcollapsing\b/);
+
+        const rows = await page.evaluate((sel) => {
+            const cells = [...document.querySelectorAll(`${sel} > div`)];
+            // Group cells by their own top: those are one grid line.
+            const lines = new Map<number, number[][]>();
+            for (const cell of cells) {
+                const top = Math.round(cell.getBoundingClientRect().y);
+                const ys = [...cell.querySelectorAll('[data-step-label]')].map((c) => Math.round(c.getBoundingClientRect().y));
+                lines.set(top, [...(lines.get(top) ?? []), ys]);
+            }
+            return [...lines.values()];
+        }, container);
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows.some((line) => line.length > 1)).toBe(true);
+        // The stub normalises every inventory item to three steps (e2e/websocket-stub.ts), so cells
+        // with mixed step counts are not exercised here.
+        for (const line of rows) {
+            const longest = line.reduce((a, b) => (b.length > a.length ? b : a));
+            expect(longest.length).toBeGreaterThan(0);
+            for (const ys of line) {
+                expect(ys.length).toBeGreaterThan(0);
+                expect(ys.length).toBe(longest.length);
+                for (let i = 0; i < longest.length; i++) {
+                    expect(Math.abs(ys[i] - longest[i])).toBeLessThanOrEqual(1);
+                }
+            }
+        }
+    });
+}

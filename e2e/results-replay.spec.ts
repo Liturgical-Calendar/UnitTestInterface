@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { seedStoredRun, removeSeededRuns } from './storedRuns';
+import { seedStoredRun, removeSeededRuns, waitPastSeededSecond } from './storedRuns';
 import { dropStubRoutes, installReplyingWebSocketStub } from './websocket-stub';
 
 // Seeded run files are stored in the real results/ directory, which real users
@@ -256,6 +256,8 @@ test('a replay after a live run shows the stored run alone: an empty feed and on
     const file = await seedStoredRun(request, runWithFailures(1, [
         { selector: '.proprium-de-sanctis-2002.step-parses', message: 'seeded parse failure' },
     ]));
+    // The live run's save must not land in the seeded run's second and overwrite it.
+    await waitPastSeededSecond(file);
     await installReplyingWebSocketStub(page);
     // The live run's first `validates` reply fails, so its bin has an entry the replay must not keep.
     await page.addInitScript(() => {
