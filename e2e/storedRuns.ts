@@ -53,6 +53,26 @@ const freshStamp = (): string => {
     return new Date(lastSeededSecond * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
 };
 
+/**
+ * Wait until the wall clock has left the second a seeded run is stamped with.
+ *
+ * Stored runs are named by the second they were saved in, and results.php overwrites a file of the
+ * same name. A spec that seeds a run and then completes a live run against the stub can finish
+ * within that second, so the live run's own save replaced the seeded file and the replay showed
+ * the live run instead (a flake seen on CI). Call this between seeding and starting the live run.
+ */
+export const waitPastSeededSecond = async (file: string): Promise<void> => {
+    const match = /-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})Z\.json$/.exec(file);
+    if (null === match) {
+        throw new Error(`Not a stored run file name: ${file}`);
+    }
+    const stampedMs = Date.parse(`${match[1]}T${match[2]}:${match[3]}:${match[4]}Z`);
+    const waitMs = stampedMs + 1000 - Date.now();
+    if (waitMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, waitMs + 50));
+    }
+};
+
 /** The name `results.php` stores a run under (mirrors its own `$name` construction). */
 const fileNameFor = (runType: string, timestamp: string): string => `${runType}-${timestamp.replace(/:/g, '-')}.json`;
 

@@ -103,6 +103,7 @@ export function createFailureBin( { button, list, strings, countElement = null }
 
         const title = document.createElement( 'div' );
         title.className = 'fw-semibold';
+        title.style.overflowWrap = 'anywhere';
         title.textContent = [ entry.item, entry.step ].filter( Boolean ).join( ' · ' ) || strings.unknown;
         row.append( title );
 
