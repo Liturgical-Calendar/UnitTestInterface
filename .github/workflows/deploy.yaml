@@ -151,10 +151,17 @@ jobs:
           DEPLOY_PATH: ${{ vars.VPS_APP_PATH }}
         run: |
           set -euo pipefail
+          # --delay-updates holds every changed file in a .~tmp~ folder beside it and
+          # renames them all into place at the end, and --delete-after removes files only
+          # after that. So a page never loads a new script with an old import map, or the
+          # other way round, for the length of the transfer: the switch takes a moment.
+          # The "R .~tmp~/" rule lets the next deploy remove a holding folder an
+          # interrupted one left behind; it must come before the exclude list.
           rsync \
             --archive --no-owner --no-group \
             --compress --human-readable --verbose \
-            --delete --protect-args \
+            --delete --delete-after --delay-updates --protect-args \
+            --filter='R .~tmp~/' \
             --exclude-from=.github/deploy/rsync-exclude.txt \
             -e "ssh -i ~/.ssh/deploy_key -p ${VPS_PORT} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=2" \
             ./ "${VPS_USER}@${VPS_HOST}:${DEPLOY_PATH%/}/"
