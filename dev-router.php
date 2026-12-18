@@ -11,18 +11,13 @@
  * Usage: php -S localhost:3003 dev-router.php
  */
 
-$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
-
-// parse_url() gives null for `//.env.local` and false for `///.env.local`: refuse what it cannot
-// parse instead of falling back to `/`, which would let those requests through to the native handler.
-if (!is_string($path)) {
-    http_response_code(404);
-    echo 'Not Found';
-    return true;
-}
+// Check the raw request target, not parse_url()'s path: for `//.git/config` parse_url() reads `.git` as a host
+// and returns `/config`, which hides the dotfile segment. Cut the query string off by hand instead.
+$target = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+$path   = rawurldecode(substr($target, 0, strcspn($target, '?#')));
 
 // Split on backslashes too: PHP on Windows treats `\` as a path separator, so `/\.env.local` names a dotfile.
-foreach (preg_split('#[/\\\\]#', rawurldecode($path)) ?: [] as $segment) {
+foreach (preg_split('#[/\\\\]#', $path) ?: [] as $segment) {
     if ('' !== $segment && '.' === $segment[0]) {
         http_response_code(404);
         echo 'Not Found';
