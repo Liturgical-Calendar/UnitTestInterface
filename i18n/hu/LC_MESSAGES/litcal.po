@@ -2,14 +2,14 @@
 # Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
 # This file is distributed under the same license as the PACKAGE package.
 # OpenAI <noreply-mt-openai@weblate.org>, 2025, 2026.
-# "John R. D'Orazio" <priest@johnromanodorazio.com>, 2025.
+# "John R. D'Orazio" <priest@johnromanodorazio.com>, 2025, 2026.
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-18 07:26+0000\n"
-"PO-Revision-Date: 2026-12-17 16:35+0000\n"
-"Last-Translator: OpenAI <noreply-mt-openai@weblate.org>\n"
+"PO-Revision-Date: 2026-12-18 12:50+0000\n"
+"Last-Translator: \"John R. D'Orazio\" <priest@johnromanodorazio.com>\n"
 "Language-Team: Hungarian <https://translate.johnromanodorazio.com/projects/"
 "liturgical-calendar/unit-test-interface/hu/>\n"
 "Language: hu\n"
@@ -250,8 +250,8 @@ msgstr "Liturgikus Naptár"
 #, php-format
 msgid "%d failed"
 msgid_plural "%d failed"
-msgstr[0] "%d failed"
-msgstr[1] "%d hibás"
+msgstr[0] "%d sikertelen"
+msgstr[1] "%d sikertelen"
 
 #: layout/footer.php:95
 msgid "A reply from the server could not be read"
@@ -266,10 +266,8 @@ msgstr "Nincs válasz a szervertől"
 #, php-format
 msgid "%d more failure was counted in this run but not recorded"
 msgid_plural "%d more failures were counted in this run but not recorded"
-msgstr[0] ""
-"%d további hiba lett megszámolva ennél a futásnál, de nem lett rögzítve"
-msgstr[1] ""
-"%d további hibák lettek megszámolva ennél a futásnál, de nem lettek rögzítve"
+msgstr[0] "Ebben a futásban további %d hibát számoltunk, de nem rögzítettük"
+msgstr[1] "Ebben a futásban további %d hibát számoltunk, de nem rögzítettük"
 
 #: layout/footer.php:102
 msgid "Show in grid"
