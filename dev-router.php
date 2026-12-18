@@ -21,7 +21,8 @@ if (!is_string($path)) {
     return true;
 }
 
-foreach (explode('/', rawurldecode($path)) as $segment) {
+// Split on backslashes too: PHP on Windows treats `\` as a path separator, so `/\.env.local` names a dotfile.
+foreach (preg_split('#[/\\\\]#', rawurldecode($path)) ?: [] as $segment) {
     if ('' !== $segment && '.' === $segment[0]) {
         http_response_code(404);
         echo 'Not Found';
