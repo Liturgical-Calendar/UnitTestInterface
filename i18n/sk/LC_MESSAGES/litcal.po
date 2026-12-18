@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 18:35+0000\n"
+"POT-Creation-Date: 2026-12-18 07:26+0000\n"
 "PO-Revision-Date: 2026-12-17 16:35+0000\n"
 "Last-Translator: OpenAI <noreply-mt-openai@weblate.org>\n"
 "Language-Team: Slovak <https://translate.johnromanodorazio.com/projects/"
@@ -36,7 +36,7 @@ msgstr "Predĺžiť reláciu"
 msgid "Session Expired"
 msgstr "Relácia vypršala"
 
-#: components/login-modal.php:32 index.php:316
+#: components/login-modal.php:32 layout/failureBinPanel.php:11
 msgid "Close"
 msgstr "Zavrieť"
 
@@ -196,70 +196,47 @@ msgstr "Nemáš povolenie na vykonávanie testov."
 msgid "Run Tests"
 msgstr "Spustiť testy"
 
-#: index.php:157 index.php:214 index.php:255 index.php:285 resources.php:154
-#: resources.php:180 resources.php:208
+#: index.php:157 index.php:184 index.php:225 index.php:255 resources.php:154
+#: resources.php:183 resources.php:211
 msgid "Successful:"
 msgstr "Úspešné:"
 
-#: index.php:160 index.php:217 index.php:258 index.php:288 resources.php:157
-#: resources.php:183 resources.php:211
+#: index.php:160 index.php:187 index.php:228 index.php:258 resources.php:157
+#: resources.php:186 resources.php:214
 msgid "Failed:"
 msgstr "Neúspešné:"
 
-#: index.php:164 index.php:221 index.php:262 index.php:292 resources.php:161
-#: resources.php:187 resources.php:215
+#: index.php:164 index.php:191 index.php:232 index.php:262 resources.php:161
+#: resources.php:190 resources.php:218
 #, php-format
 msgid "Time (%s):"
 msgstr "Čas (%s):"
 
-#: index.php:175
-msgid "Test run progress"
-msgstr "Priebeh testu"
-
-#. translators: %1$s: steps finished so far; %2$s: steps in the whole run
-#: index.php:181 layout/footer.php:106
-#, php-format
-msgid "%1$s / %2$s"
-msgstr "%1$s / %2$s"
-
-#. translators: %d: the number of failed steps
-#: index.php:193 layout/footer.php:94
-#, php-format
-msgid "%d failed"
-msgid_plural "%d failed"
-msgstr[0] "%d zlyhalo"
-msgstr[1] "%d zlyhalo"
-msgstr[2] "%d zlyhalo"
-
-#: index.php:194
-msgid "Show failures"
-msgstr "Zobraziť zlyhania"
-
-#: index.php:201
-msgid "Show all checks"
-msgstr "Zobraziť všetky kontroly"
-
-#: index.php:204 index.php:210
+#: index.php:174 index.php:180
 msgid "VALIDATE SOURCE DATA"
 msgstr "OVERIŤ ZDROJOVÉ ÚDAJE"
 
 #. translators: %1$s: first year of the range; %2$s: last year of the range. Both are filled in by JavaScript and depend on the selected liturgical rite.
-#: index.php:235 index.php:246
+#: index.php:205 index.php:216
 #, php-format
 msgid "VALIDATE CALENDAR DATA FOR YEARS FROM %1$s UNTIL %2$s"
 msgstr "SKONTROLOVAŤ ÚDAJE V KALENDÁRI PRE ROKY OD %1$s DO %2$s"
 
-#: index.php:273 index.php:280
+#: index.php:243 index.php:250
 msgid "EXECUTE ACCURACY TESTS FOR SPECIFIC EVENTS"
 msgstr "SPUSTIŤ TESTY PRESNOSTI PRE KONKRÉTNE UDALOSTI"
 
-#: index.php:315
-msgid "Failures"
-msgstr "Zlyhania"
-
-#: index.php:324 resources.php:235
+#: index.php:285 resources.php:240
 msgid "Loading…"
 msgstr "Načítava sa…"
+
+#: layout/allChecksToggle.php:9
+msgid "Show all checks"
+msgstr "Zobraziť všetky kontroly"
+
+#: layout/failureBinPanel.php:10
+msgid "Failures"
+msgstr "Zlyhania"
 
 #: layout/footer.php:66
 msgid "Liturgical Rite"
@@ -268,6 +245,15 @@ msgstr "Liturgický obrad"
 #: layout/footer.php:67
 msgid "Liturgical Calendar"
 msgstr "Liturgický kalendár"
+
+#. translators: %d: the number of failed steps
+#: layout/footer.php:94 layout/runSummary.php:32
+#, php-format
+msgid "%d failed"
+msgid_plural "%d failed"
+msgstr[0] "%d zlyhalo"
+msgstr[1] "%d zlyhalo"
+msgstr[2] "%d zlyhalo"
 
 #: layout/footer.php:95
 msgid "A reply from the server could not be read"
@@ -302,11 +288,25 @@ msgstr "Žiadne zlyhania."
 msgid "unknown"
 msgstr "neznáme"
 
+#. translators: %1$s: steps finished so far; %2$s: steps in the whole run
+#: layout/footer.php:106 layout/runSummary.php:20
+#, php-format
+msgid "%1$s / %2$s"
+msgstr "%1$s / %2$s"
+
 #. translators: what a screen reader hears during a run. %1$s: the progress, e.g. "3,412 / 5,060"; %2$s: the failed count, e.g. "4 failed"
 #: layout/footer.php:108
 #, php-format
 msgid "%1$s, %2$s"
 msgstr "%1$s, %2$s"
+
+#: layout/runSummary.php:14
+msgid "Test run progress"
+msgstr "Priebeh testu"
+
+#: layout/runSummary.php:33
+msgid "Show failures"
+msgstr "Zobraziť zlyhania"
 
 #: layout/topnavbar.php:17
 msgid "Calendars"
@@ -328,11 +328,11 @@ msgstr "Projekt LitCal"
 msgid "WebSocket connection status"
 msgstr "Stav pripojenia WebSocket"
 
-#: resources.php:175
+#: resources.php:171 resources.php:178
 msgid "API Paths"
 msgstr "Cesty API"
 
-#: resources.php:204
+#: resources.php:201 resources.php:207
 msgid "Source data"
 msgstr "Zdrojové údaje"
 
