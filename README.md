@@ -64,6 +64,23 @@ If either the Liturgical Calendar API or the Websocket Server are running on por
 you will need to adjust the `API_PROTOCOL`, `API_HOST`, `API_PORT` and `WS_PROTOCOL`, `WS_HOST`, `WS_PORT` environment variables
 in an `.env.local` file (or in an `.env.development` file for the development environment). See the `.env.example` file for more defaults.
 
+### When the API requires API keys
+
+If the API runs with `REQUIRE_API_KEY=true`, data requests without a valid key are answered with 401
+(`/auth/*` and `OPTIONS` preflights need no key). A key delivered to a browser is public, so this interface
+never sends one from the page: it must be run with the server-side proxy on.
+
+1. Set `API_PROXY_ENABLED=true`. The pages then read `/calendars`, `/tests`, `/missals` and `/validations`
+   from `api-proxy.php` on this same origin, which adds the key server-side.
+2. Set `LITCAL_API_KEY` to a **system key**, minted with `mint-official-key.php` in the API repository
+   (format `litcal_live_` or `litcal_test_` followed by 32 lowercase hex characters). It stays on the server and is
+   never written into a page or a script.
+3. Set `WS_API_KEY` in the **API's** environment (not here), so that the WebSocket test server can authenticate
+   its own calls to the API. The runner sends the real API URLs to that server as each check's `sourceFile`,
+   so those checks do not go through the proxy.
+
+With the proxy off, a key-requiring API answers the pages' requests with 401.
+
 > [!IMPORTANT]
 > **WSL2 users (browser on Windows):** set `WS_HOST=127.0.0.1` instead of `localhost` when running the websocket server natively.
 > Windows browsers resolve `localhost` to IPv6 `::1` first, but WSL does not forward Windows-side IPv6 loopback connections
