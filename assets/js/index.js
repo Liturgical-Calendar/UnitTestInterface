@@ -415,19 +415,24 @@ class ReadyToRunTests {
         // replay (a login, a socket reconnect, a metadata reload) cannot hand the button back.
         // Like `permitted`, and for the same #63 reason, it is NOT one of `check()`'s conditions.
         startBtn.disabled = !testsReady || !permitted || replayOnScreen;
-        startBtn.classList.remove('btn-secondary');
-        startBtn.classList.add('btn-primary');
+        const resumeBtn = document.querySelector('#resumeTestRunnerBtn');
+        resumeBtn.hidden = null === stoppedRun;
+        resumeBtn.disabled = resumeBtn.hidden || startBtn.disabled;
+        startBtn.classList.toggle('btn-secondary', !resumeBtn.hidden);
+        startBtn.classList.toggle('btn-primary', resumeBtn.hidden);
         // A disabled control with no explanation reads as a bug rather than as a policy.
         startBtn.title = permitted ? '' : startBtn.dataset.noPermissionTitle ?? '';
+        resumeBtn.title = startBtn.title;
         const stopIcon = startBtn.querySelector('.fa-stop');
         if (stopIcon) {
             stopIcon.classList.remove('fa-stop');
             stopIcon.classList.add('fa-rotate');
         }
+        if ( startTestRunnerBtnLbl ) {
+            const idleLabel = stoppedRun ? startBtn.dataset.restartLabel : startTestRunnerBtnLbl;
+            setTestRunnerBtnLblTxt( runInFlight ? 'Tests Running...' : idleLabel );
+        }
         if ( testsReady ) {
-            // only try to set the #startTestRunnerBtnLbl with the stored value when the page is ready
-            // to prevent if from being set to an empty value (before we have actually stored the original value)
-            setTestRunnerBtnLblTxt( startTestRunnerBtnLbl );
             hidePageLoader();
         }
         // The scaffold controls answer to permission and to whether a replay is on screen, exactly
@@ -686,6 +691,11 @@ let successfulUnitTests = 0;
 let failedUnitTests = 0;
 
 let currentRunToken = null;
+// A stop keeps the current scaffold, results and phase bindings in memory until the page
+// replaces them. Only the server-side work (and its run token) is cancelled.
+let stoppedRun = null;
+let runStartMark;
+let phaseStartMark;
 
 const SECTION_PANEL = Object.freeze( {
     sourceData: '#sourceDataTests',
@@ -1018,7 +1028,7 @@ const runTests = () => {
     switch ( currentState ) {
         case TestState.ReadyState: {
             currentState = TestState.ExecutingValidations;
-            performance.mark( 'sourceDataTestsStart' );
+            phaseStartMark = performance.mark( 'sourceDataTestsStart' );
             safeCollapseShow('#sourceDataTests');
             phaseRunner.beginPhase( currentSourceDataChecks, { containerSelector: '#sourceDataTests .sourcedata-tests' } );
             phaseRunner.armWatchdog();
@@ -1037,7 +1047,7 @@ const runTests = () => {
             if ( 0 === phaseRunner.outstandingCount() ) {
                 console.log( 'Source file validation jobs are finished! Now continuing to check calendar data...' );
                 currentState = TestState.ValidatingCalendarData;
-                performance.mark( 'calendarDataTestsStart' );
+                phaseStartMark = performance.mark( 'calendarDataTestsStart' );
                 safeCollapseShow('#calendarDataTests');
 
                 // Calendar cards are addressed `.calendar-{slug}.{step-class}.year-{n}`, not the
@@ -1073,7 +1083,7 @@ const runTests = () => {
             if ( 0 === phaseRunner.outstandingCount() ) {
                 console.log( 'Calendar data validation jobs are finished! Now continuing to specific unit tests...' );
                 currentState = TestState.SpecificUnitTests;
-                performance.mark( 'specificUnitTestsStart' );
+                phaseStartMark = performance.mark( 'specificUnitTestsStart' );
                 safeCollapseShow('#specificUnitTests');
 
                 // One check per (test, year) pair, registered up front — the same move made for
@@ -1434,7 +1444,7 @@ const wsClient = createWebSocketClient( {
         // re-send the entire source-data phase on the new socket under the stale run token,
         // doubling every counter against an already-painted scaffold. Preserving the phase lets the
         // watchdog give up on the outstanding requests and advance the run normally instead.
-        if ( null === currentRunToken ) {
+        if ( null === currentRunToken && null === stoppedRun ) {
             currentState = TestState.ReadyState;
         }
         ReadyToRunTests.SocketReady = true;
@@ -1881,6 +1891,7 @@ const buildScaffolding = ( cfg ) => {
 };
 
 const setupPage = () => {
+    discardStoppedRun();
     // store the original value of the #startTestRunnerBtnLbl for later use
     // but only if it hasn't been set yet (only the first time we do a page setup)
     if ( startTestRunnerBtnLbl === '' ) {
@@ -2216,71 +2227,68 @@ document.querySelector('#APIResponseSelect').addEventListener('change', ( ev ) =
     ReadyToRunTests.tryEnableBtn();
 });
 
-document.querySelector('#startTestRunnerBtn').addEventListener('click', () => {
-    if ( ! wsClient.socket() ) {
-        console.warn('cannot run tests: websocket connection not initialized');
+// A different scaffold or a stored run replaces the cards the pending requests belong to.
+const discardStoppedRun = () => {
+    if ( null !== stoppedRun ) {
+        phaseRunner.endRun();
+        resultCollector.reset();
+        stoppedRun = null;
+    }
+};
+
+const startRun = ( resume = false ) => {
+    if ( wsClient.socket()?.readyState !== WebSocket.OPEN || !ReadyToRunTests.check() || !canRunTests() || replayOnScreen || runInFlight ) {
         return;
     }
-    if ( currentState === TestState.ReadyState || currentState === TestState.JobsFinished || currentState === TestState.Stopped ) {
+    if ( resume ) {
+        if ( null === stoppedRun ) {
+            return;
+        }
+        currentState = stoppedRun.phase;
+        // Exclude time spent stopped from both the displayed and saved timings. Completed
+        // phases keep their original measures.
+        const pause = performance.now() - stoppedRun.at;
+        const shift = mark => performance.mark( mark.name, { startTime: mark.startTime + pause } );
+        runStartMark = shift( runStartMark );
+        phaseStartMark = shift( phaseStartMark );
+    } else {
         resultCollector.reset();
-        // Releases the previous run's registry entries, selectors and outstanding set — see
-        // `endRun()` in wsRunner.js for why a run must not simply be allowed to leak its state into
-        // the next one.
         phaseRunner.endRun();
         resetTestUI();
-        const readyState = wsClient.socket().readyState;
-        currentState = ( readyState !== WebSocket.CLOSED && readyState !== WebSocket.CLOSING ) ? TestState.ReadyState : TestState.JobsFinished;
-        if ( readyState !== WebSocket.OPEN ) {
-            console.warn( 'cannot run tests: websocket connection is not ready' );
-            console.warn( 'WebSocket readyState:', readyState );
-        } else {
-            currentRunToken = crypto.randomUUID();
-            runInFlight = true;
-            applyControlAvailability();
-            performance.mark( 'litcalTestRunnerStart' );
-            const startBtnEl = document.querySelector('#startTestRunnerBtn');
-            if (startBtnEl) {
-                startBtnEl.disabled = false;
-                startBtnEl.classList.remove('btn-secondary', 'btn-warning');
-                startBtnEl.classList.add('btn-primary');
-            }
-            const rotateIcon = document.querySelector('#startTestRunnerBtn .fa-rotate, #startTestRunnerBtn .fa-stop');
-            if (rotateIcon) {
-                rotateIcon.classList.remove('fa-stop');
-                rotateIcon.classList.add('fa-rotate', 'fa-spin');
-            }
-            setTestRunnerBtnLblTxt( 'Tests Running...' );
-            console.log( `currentState = ${currentState}` );
-            runTests();
-        }
-    } else {
-        // Stop the running test run
-        console.log( 'Stopping test run...' );
-        // Tell the server the run is abandoned, so it stops draining a backlog nobody is watching.
-        // Must precede clearing currentRunToken: the cancel has to name the run it is stopping.
-        sendCancelRun( wsClient.socket(), currentRunToken );
-        phaseRunner.clearWatchdog();
-        // Releases the stopped run's outstanding set, so a `giveUpOnOutstandingRequests()` call
-        // reaching this page after a Stop (its exported seam, or the watchdog's callback in a race)
-        // finds nothing outstanding to give up on — the same no-op it was before this state moved
-        // into the runner.
-        phaseRunner.endRun();
-        currentState = TestState.Stopped;
-        currentRunToken = null;
-        runInFlight = false;
-        announceNow();
-        applyControlAvailability();
-        const spinIcon = document.querySelector('#startTestRunnerBtn .fa-spin');
-        if (spinIcon) {
-            spinIcon.classList.remove('fa-spin');
-        }
-        setTestRunnerBtnLblTxt( 'Tests Stopped' );
-        const startBtn = document.querySelector('#startTestRunnerBtn');
-        if (startBtn) {
-            startBtn.classList.remove('btn-primary');
-            startBtn.classList.add('btn-warning');
-        }
+        currentState = TestState.ReadyState;
+        runStartMark = performance.mark( 'litcalTestRunnerStart' );
     }
+
+    // Even Resume needs a fresh token: the old one was cancelled and may still have replies in flight.
+    stoppedRun = null;
+    currentRunToken = crypto.randomUUID();
+    runInFlight = true;
+    ReadyToRunTests.tryEnableBtn();
+    document.querySelector('#startTestRunnerBtn .fa-rotate')?.classList.add('fa-spin');
+    if ( resume ) {
+        phaseRunner.resumePhase();
+    } else {
+        runTests();
+    }
+};
+
+document.querySelector('#resumeTestRunnerBtn').addEventListener('click', () => startRun( true ));
+
+document.querySelector('#startTestRunnerBtn').addEventListener('click', () => {
+    if ( !runInFlight ) {
+        startRun();
+        return;
+    }
+
+    sendCancelRun( wsClient.socket(), currentRunToken );
+    phaseRunner.clearWatchdog();
+    stoppedRun = { phase: currentState, at: performance.now() };
+    currentState = TestState.Stopped;
+    currentRunToken = null;
+    runInFlight = false;
+    announceNow();
+    document.querySelector('#startTestRunnerBtn .fa-spin')?.classList.remove('fa-spin');
+    ReadyToRunTests.tryEnableBtn();
 });
 
 const pastRunsSelect = document.querySelector('#pastRunsSelect');
@@ -2519,6 +2527,7 @@ if ( pastRunsSelect ) {
         // being fetched. It stays set if the fetch or the paint then fails: the dropdown still
         // names that run, and the dashboard is not live either way. Selecting "— Live —" clears it.
         replayOnScreen = true;
+        discardStoppedRun();
         ReadyToRunTests.tryEnableBtn();
         replayCalendarsRun( e.target.value ).catch( ( err ) => {
             console.error( 'Replay failed', err );

@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { deliverRawFrame, dropStubRoutes, installReplyingWebSocketStub, sentFrames } from './websocket-stub';
+import { deliverLateFrame, deliverRawFrame, dropStubRoutes, installReplyingWebSocketStub, sentFrames } from './websocket-stub';
 
 // Abort the stub's in-flight `/validations` handler before the context is torn down,
 // so a slow upstream fetch cannot be reported as a failure of this file's last test.
@@ -74,6 +74,101 @@ const giveUpNow = (page: Page): Promise<void> =>
         const { giveUpOnOutstandingRequests } = (await import(specifier)) as { giveUpOnOutstandingRequests: () => void };
         giveUpOnOutstandingRequests();
     });
+
+test('Resume retries only unfinished requests and keeps each result once in the saved run', async ({ page }) => {
+    // The metadata request finishes. Hold the only inventory check partway through its three steps.
+    await installReplyingWebSocketStub(page, { answerOnly: ['executeValidation', 'validateCalendar', 'runTest'] });
+    await page.route('**/validations', (route) => route.fulfill({ json: { litcal_validations: [
+        { id: 'temporale:roman', label: 'Temporale', steps: ['exists', 'parses', 'validates'] },
+    ] } }));
+    await page.route('**/results.php', (route) => route.fulfill({ json: [] }));
+    await page.goto('/index.php');
+    const start = page.locator('#startTestRunnerBtn');
+    const resume = page.locator('#resumeTestRunnerBtn');
+    await expect(start).toBeEnabled({ timeout: 20000 });
+    await start.click();
+    await expect(page.locator('#successfulCount')).toHaveText('3');
+    const check = (await sentFrames(page)).map(raw => JSON.parse(raw)).find(m => m.action === 'validateSource');
+    await deliverLateFrame(page, { ...check, type: 'error', step: 'exists', text: 'missing file' });
+    await expect(page.locator('#failedCount')).toHaveText('1');
+    await start.click();
+    await expect(resume).toBeVisible();
+    await expect(start).toHaveText('Restart');
+    await giveUpNow(page); // A watchdog callback after Stop must leave the pending steps alone.
+    await expect(page.locator('#runProgress')).toHaveAttribute('aria-valuenow', '4');
+
+    const stoppedAt = (await sentFrames(page)).length;
+    await resume.click();
+    await expect(resume).toBeHidden();
+    await expect(page.locator('#pastRunsSelect')).toBeDisabled();
+    const retried = (await sentFrames(page)).slice(stoppedAt).map(raw => JSON.parse(raw));
+    expect(retried).toHaveLength(1);
+    expect(retried[0]).toMatchObject({ action: 'validateSource', target: check.target });
+    expect(retried[0].runToken).not.toBe(check.runToken);
+
+    // Neither a straggler from the cancelled token nor a repeated step may replace a booked result.
+    await deliverLateFrame(page, { ...check, type: 'error', step: 'parses', text: 'late reply' });
+    const saved = page.waitForRequest(req => req.url().endsWith('/results.php') && req.method() === 'POST');
+    for (const step of ['exists', 'parses', 'validates', 'complete']) {
+        await deliverLateFrame(page, { ...retried[0], type: 'success', step });
+    }
+    await expect(page.locator('#startTestRunnerBtnLbl')).toHaveText('Tests Complete', { timeout: 60000 });
+    await expect(page.locator('#failedCount')).toHaveText('1');
+    await expect(page.locator('#failureBinCount')).toHaveText('1 failed');
+    await expect(page.locator('.sourcedata-tests .card.bg-danger')).toHaveCount(1);
+    const payload = (await saved).postDataJSON();
+    const total = Number(await page.locator('#total-tests-count').textContent());
+    expect(payload.counts).toEqual({ successful: total - 1, failed: 1 });
+    expect(payload.sourceDataResults).toHaveLength(6);
+    expect(payload.sourceDataResults).toContainEqual(expect.objectContaining({ status: 'error', message: 'missing file' }));
+});
+
+for (const action of ['validateCalendar', 'runTest']) {
+    test(`Resume continues ${action} while Restart and a format change discard progress`, async ({ page }) => {
+        const answerOnly = ['executeValidation', 'validateSource'];
+        if (action === 'runTest') {
+            answerOnly.push('validateCalendar');
+        }
+        await installReplyingWebSocketStub(page, { answerOnly });
+        await page.goto('/index.php');
+        const start = page.locator('#startTestRunnerBtn');
+        const resume = page.locator('#resumeTestRunnerBtn');
+        const frames = async () => (await sentFrames(page)).map(raw => JSON.parse(raw) as Record<string, unknown>);
+        await expect(start).toBeEnabled({ timeout: 20000 });
+        await start.click();
+        await expect.poll(async () => (await frames()).at(-1)?.action, { timeout: 20000 }).toBe(action);
+
+        // Complete a request out of order. Neither a year nor a (test, year) pair already
+        // finished should be retried, even though earlier requests are still outstanding.
+        const checks = (await frames()).filter(m => m.action === action);
+        expect(checks.length).toBeGreaterThan(1);
+        const done = checks.pop()!;
+        const steps = action === 'runTest' ? ['validates'] : ['exists', 'parses', 'validates'];
+        const count = page.locator(action === 'runTest' ? '#successfulUnitTestsCount' : '#successfulCalendarDataTestsCount');
+        for (const step of [...steps, 'complete']) {
+            await deliverLateFrame(page, { ...done, type: 'success', step });
+        }
+        await expect(count).toHaveText(String(steps.length));
+        await start.click();
+        const stoppedAt = (await frames()).length;
+        await resume.click();
+        const retry = (await frames()).slice(stoppedAt);
+        const target = (m: Record<string, unknown>) => [m.action, m.test, m.year];
+        expect(retry.map(target)).toEqual(checks.map(target));
+        await expect(count).toHaveText(String(steps.length));
+
+        await start.click();
+        const beforeRestart = (await frames()).length;
+        await start.click(); // Restart
+        expect((await frames())[beforeRestart].action).toBe('executeValidation');
+        await expect(count).toHaveText('0');
+        await start.click();
+        await expect(resume).toBeVisible();
+        await page.selectOption('#APIResponseSelect', 'XML');
+        await expect(resume).toBeHidden();
+        await expect(start).toHaveText('Run Tests');
+    });
+}
 
 test('giving up counts one failure per card left grey', async ({ page }) => {
     // A request that died partway. Its remaining cards stay unpainted, and each one must be counted

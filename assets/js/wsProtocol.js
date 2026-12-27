@@ -704,7 +704,7 @@ export const newRequestId = () => {
  * A registry inverts that: the client decides what a request's frames address, and a frame naming a
  * request nobody registered is a loud, specific failure rather than an empty NodeList.
  *
- * @returns {{register: Function, markReceived: Function, missingSteps: Function, cardFor: Function, complete: Function, outstanding: Function, has: Function, forget: Function, reset: Function}}
+ * @returns {{register: Function, markReceived: Function, hasReceived: Function, missingSteps: Function, cardFor: Function, complete: Function, outstanding: Function, has: Function, forget: Function, reset: Function}}
  */
 export const createRequestRegistry = () => {
     /** @type {Map<string, {cards: Record<string, Element>, done: boolean}>} */
@@ -732,6 +732,11 @@ export const createRequestRegistry = () => {
          */
         markReceived( requestId, step ) {
             entries.get( requestId )?.received.add( step );
+        },
+
+        /** Whether the result of this step has already been painted and counted. */
+        hasReceived( requestId, step ) {
+            return entries.get( requestId )?.received.has( step ) ?? false;
         },
 
         /**
