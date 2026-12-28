@@ -145,7 +145,14 @@ export const createPhaseRunner = ( options ) => {
         if ( null !== protocol ) {
             data.protocol = protocol;
         }
-        socket().send( JSON.stringify( data ) );
+        // `send()` throws while the socket is still reconnecting. Escaping from here would end the
+        // caller's loop with the rest of the phase never recorded, so Resume could not retry it.
+        // The request stays outstanding instead: Resume re-sends it, or the watchdog gives up on it.
+        try {
+            socket().send( JSON.stringify( data ) );
+        } catch ( sendError ) {
+            console.error( `Could not send request ${data.requestId}.`, sendError );
+        }
     };
 
     const sendMessage = ( message ) => {

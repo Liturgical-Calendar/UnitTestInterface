@@ -199,6 +199,43 @@ for (const action of ['validateCalendar', 'runTest']) {
     });
 }
 
+test('Resume retries every request of a phase whose sends failed while the socket was reconnecting', async ({ page }) => {
+    // Hold the source-data phase open, so the next phase starts only when the test says so.
+    await installReplyingWebSocketStub(page, { answerOnly: ['executeValidation'] });
+    await page.goto('/index.php');
+    const start = page.locator('#startTestRunnerBtn');
+    await expect(start).toBeEnabled({ timeout: 20000 });
+    await start.click();
+    await expect(page.locator('#successfulCount')).toHaveText('3');
+
+    // A browser's `send()` throws while its socket is still CONNECTING.
+    await page.evaluate(() => {
+        const stub = (window as unknown as { __wsStub: { readyState: number; send: (data: string) => void } }).__wsStub;
+        const send = stub.send.bind(stub);
+        stub.readyState = WebSocket.CONNECTING;
+        stub.send = (data) => {
+            if (stub.readyState === WebSocket.CONNECTING) {
+                throw new DOMException('Still in CONNECTING state.', 'InvalidStateError');
+            }
+            send(data);
+        };
+    });
+    await giveUpNow(page); // Moves on to the calendar-data phase, none of whose requests can be sent.
+    await start.click(); // Stop
+    await page.evaluate(() => {
+        (window as unknown as { __wsStub: { readyState: number } }).__wsStub.readyState = WebSocket.OPEN;
+    });
+
+    const beforeResume = (await sentFrames(page)).length;
+    await page.locator('#resumeTestRunnerBtn').click();
+    const retried = (await sentFrames(page)).slice(beforeResume).map(raw => JSON.parse(raw) as Record<string, unknown>);
+    const years = await page.locator('.calendardata-tests .card.step-exists').count();
+    expect(years).toBeGreaterThan(1);
+    expect(retried).toHaveLength(years);
+    expect(retried.every(m => m.action === 'validateCalendar' && typeof m.requestId === 'string')).toBe(true);
+    expect(new Set(retried.map(m => m.year)).size).toBe(years);
+});
+
 test('giving up counts one failure per card left grey', async ({ page }) => {
     // A request that died partway. Its remaining cards stay unpainted, and each one must be counted
     // or the totals badge reads lower than the number of cards on the page.
