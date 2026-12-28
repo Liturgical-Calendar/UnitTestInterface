@@ -171,6 +171,11 @@ include_once('layout/head.php');
                     </div>
                 </div>
             </div>
+            <div id="resumedRunNotice" class="alert alert-info py-2" role="status" hidden>
+                <strong><?php echo _("Resumed run"); ?></strong> ·
+                <span class="retained-result me-1" role="img" aria-label="<?php echo htmlspecialchars(_("Recorded before the last pause"), ENT_QUOTES); ?>">↺</span>
+                <?php echo sprintf(_("Results kept from before the last pause: %s"), '<span id="retainedResultCount"></span>'); ?>
+            </div>
             <?php include_once('layout/runSummary.php'); ?>
             <?php include_once('layout/allChecksToggle.php'); ?>
             <div id="allChecks" class="collapse">

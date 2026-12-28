@@ -298,13 +298,15 @@ export const createPhaseRunner = ( options ) => {
             applyResultToDom( responseData );
             return;
         }
+        // The page counts and records this result even if its step has no card. A retry
+        // must skip it just like any result that was painted.
+        registry.markReceived( requestId, step );
         const card = registry.cardFor( requestId, step );
         if ( null === card ) {
             console.warn( `No card is registered for request ${requestId} step "${step}" — the run totals will drift from the rendered cards.`, responseData );
             return;
         }
         paintCard( card, responseData.type === 'success', responseData.text ?? '' );
-        registry.markReceived( requestId, step );
     };
 
     /**

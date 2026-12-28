@@ -694,6 +694,8 @@ let currentRunToken = null;
 // A stop keeps the current scaffold, results and phase bindings in memory until the page
 // replaces them. Only the server-side work (and its run token) is cancelled.
 let stoppedRun = null;
+const resumptions = [];
+const resumedRunNotice = document.querySelector( '#resumedRunNotice' );
 let runStartMark;
 let phaseStartMark;
 
@@ -1002,6 +1004,7 @@ const buildCalendarsPayload = () => {
         schemaVersion: 1,
         timestamp: nowIsoStamp(),
         runType: 'calendars',
+        ...( resumptions.length ? { resumptions } : {} ),
         calendar: currentSelectedCalendar,
         calendarCategory: currentCalendarCategory,
         rite: currentRite,
@@ -1472,6 +1475,10 @@ const setTestRunnerBtnLblTxt = ( txt ) => {
  * and removing any error tooltips injected during the previous run.
  */
 const resetTestUI = () => {
+    resumptions.length = 0;
+    resumedRunNotice.hidden = true;
+    document.querySelectorAll( '#testSuiteAccordion .retained-result' ).forEach( el => el.remove() );
+
     // Reset all test result cards (source data, calendar data, and unit tests).
     // Scope to .card so the permanent per-section summary badges (.test-status-item)
     // keep their fixed green/red styling and are not reset to the "pending" state.
@@ -2236,6 +2243,21 @@ const discardStoppedRun = () => {
     }
 };
 
+// Called at the same boundary live and on replay, while only the earlier results are painted.
+const showRetainedResults = ( count ) => {
+    updateText( 'retainedResultCount', count );
+    resumedRunNotice.hidden = false;
+    const marker = resumedRunNotice.querySelector( '.retained-result' );
+    const labels = '#testSuiteAccordion .card:is(.bg-success, .bg-danger) .card-text';
+    document.querySelectorAll( labels ).forEach( text => {
+        if ( !text.querySelector( '.retained-result' ) ) {
+            // Calendar year cards have no wrapper around their status icon and label.
+            const label = text.querySelector( ':scope > span:first-child' ) ?? text;
+            label.prepend( marker.cloneNode( true ) );
+        }
+    } );
+};
+
 const startRun = ( resume = false ) => {
     if ( wsClient.socket()?.readyState !== WebSocket.OPEN || !ReadyToRunTests.check() || !canRunTests() || replayOnScreen || runInFlight ) {
         return;
@@ -2245,6 +2267,11 @@ const startRun = ( resume = false ) => {
             return;
         }
         currentState = stoppedRun.phase;
+        // Phases run sequentially. The position in the combined result arrays includes
+        // steps without cards and excludes failures that have no stored descriptor.
+        const retainedResults = resultCollector.all().length;
+        resumptions.push( { stoppedAt: stoppedRun.stoppedAt, resumedAt: nowIsoStamp(), retainedResults } );
+        showRetainedResults( retainedResults );
         // Exclude time spent stopped from both the displayed and saved timings. Completed
         // phases keep their original measures.
         const pause = performance.now() - stoppedRun.at;
@@ -2282,7 +2309,7 @@ document.querySelector('#startTestRunnerBtn').addEventListener('click', () => {
 
     sendCancelRun( wsClient.socket(), currentRunToken );
     phaseRunner.clearWatchdog();
-    stoppedRun = { phase: currentState, at: performance.now() };
+    stoppedRun = { phase: currentState, at: performance.now(), stoppedAt: nowIsoStamp() };
     currentState = TestState.Stopped;
     currentRunToken = null;
     runInFlight = false;
@@ -2309,7 +2336,8 @@ const pastRuns = createPastRunsList( {
         const scope = summary.rite && summary.rite !== summary.calendar
             ? `${summary.rite}/${summary.calendar}`
             : summary.calendar;
-        return `${dt} · ${scope} · ✓${summary.counts?.successful ?? 0} ✗${summary.counts?.failed ?? 0}`;
+        const prefix = summary.resumed ? `${resumedRunNotice.querySelector( 'strong' ).textContent} · ` : '';
+        return `${prefix}${dt} · ${scope} · ✓${summary.counts?.successful ?? 0} ✗${summary.counts?.failed ?? 0}`;
     },
 } );
 
@@ -2408,9 +2436,15 @@ const replayCalendarsRun = async ( file ) => {
         years: run.scaffold.years,
         unitTests: run.scaffold.unitTests,
     });
-    [ ...run.sourceDataResults, ...run.calendarDataResults, ...run.unitTestResults ].forEach( ( d ) => {
-        applyResultToDom({ type: d.status, classes: d.selector, text: d.message });
-    } );
+    const results = [ ...run.sourceDataResults, ...run.calendarDataResults, ...run.unitTestResults ];
+    const paint = d => applyResultToDom( { type: d.status, classes: d.selector, text: d.message } );
+    const retained = Array.isArray( run.resumptions ) ? run.resumptions.at( -1 )?.retainedResults : null;
+    resumedRunNotice.hidden = true;
+    if ( Number.isInteger( retained ) && retained >= 0 && retained <= results.length ) {
+        results.splice( 0, retained ).forEach( paint );
+        showRetainedResults( retained );
+    }
+    results.forEach( paint );
     updateText('successfulCount', run.counts.successful);
     updateText('failedCount', run.counts.failed);
     // Per-phase Successful/Failed badges, derived from the stored descriptors

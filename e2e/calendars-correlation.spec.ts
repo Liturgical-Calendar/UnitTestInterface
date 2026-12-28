@@ -1,10 +1,12 @@
 import { test, expect, Page } from '@playwright/test';
+import { removeSeededRuns, seedStoredRun } from './storedRuns';
 import { deliverLateFrame, deliverRawFrame, dropStubRoutes, installReplyingWebSocketStub, sentFrames } from './websocket-stub';
 
 // Abort the stub's in-flight `/validations` handler before the context is torn down,
 // so a slow upstream fetch cannot be reported as a failure of this file's last test.
 // See dropStubRoutes() in websocket-stub.ts.
 test.afterEach(dropStubRoutes);
+test.afterAll(removeSeededRuns);
 
 /**
  * The Calendars runner attributes frames by `requestId` and ends phases on the terminal frame (#42).
@@ -75,13 +77,14 @@ const giveUpNow = (page: Page): Promise<void> =>
         giveUpOnOutstandingRequests();
     });
 
-test('Resume retries only unfinished requests and keeps each result once in the saved run', async ({ page }) => {
-    // The metadata request finishes. Hold the only inventory check partway through its three steps.
+test('Resume retries only unfinished requests and keeps each result once in the saved run', async ({ page, request }) => {
+    // The metadata request finishes. Hold the inventory check after two steps, one with no card.
     await installReplyingWebSocketStub(page, { answerOnly: ['executeValidation', 'validateCalendar', 'runTest'] });
     await page.route('**/validations', (route) => route.fulfill({ json: { litcal_validations: [
-        { id: 'temporale:roman', label: 'Temporale', steps: ['exists', 'parses', 'validates'] },
+        { id: 'temporale:roman', label: 'Temporale', steps: ['exists', 'extra', 'parses', 'validates'] },
     ] } }));
-    await page.route('**/results.php', (route) => route.fulfill({ json: [] }));
+    await page.route('**/results.php', (route) => route.request().method() === 'POST'
+        ? route.fulfill({ json: { ok: true } }) : route.continue());
     await page.goto('/index.php');
     const start = page.locator('#startTestRunnerBtn');
     const resume = page.locator('#resumeTestRunnerBtn');
@@ -90,16 +93,20 @@ test('Resume retries only unfinished requests and keeps each result once in the 
     await expect(page.locator('#successfulCount')).toHaveText('3');
     const check = (await sentFrames(page)).map(raw => JSON.parse(raw)).find(m => m.action === 'validateSource');
     await deliverLateFrame(page, { ...check, type: 'error', step: 'exists', text: 'missing file' });
-    await expect(page.locator('#failedCount')).toHaveText('1');
+    await deliverLateFrame(page, { ...check, type: 'error', step: 'extra', text: 'unrendered step' });
+    await expect(page.locator('#failedCount')).toHaveText('2');
     await start.click();
     await expect(resume).toBeVisible();
     await expect(start).toHaveText('Restart');
+    await expect(page.locator('#resumedRunNotice')).toBeHidden();
     await giveUpNow(page); // A watchdog callback after Stop must leave the pending steps alone.
-    await expect(page.locator('#runProgress')).toHaveAttribute('aria-valuenow', '4');
+    await expect(page.locator('#runProgress')).toHaveAttribute('aria-valuenow', '5');
 
     const stoppedAt = (await sentFrames(page)).length;
     await resume.click();
     await expect(resume).toBeHidden();
+    await expect(page.locator('#resumedRunNotice')).toContainText('5');
+    await expect(page.locator('.sourcedata-tests .retained-result')).toHaveCount(4);
     await expect(page.locator('#pastRunsSelect')).toBeDisabled();
     const retried = (await sentFrames(page)).slice(stoppedAt).map(raw => JSON.parse(raw));
     expect(retried).toHaveLength(1);
@@ -109,18 +116,36 @@ test('Resume retries only unfinished requests and keeps each result once in the 
     // Neither a straggler from the cancelled token nor a repeated step may replace a booked result.
     await deliverLateFrame(page, { ...check, type: 'error', step: 'parses', text: 'late reply' });
     const saved = page.waitForRequest(req => req.url().endsWith('/results.php') && req.method() === 'POST');
-    for (const step of ['exists', 'parses', 'validates', 'complete']) {
+    for (const step of ['exists', 'extra', 'parses', 'validates', 'complete']) {
         await deliverLateFrame(page, { ...retried[0], type: 'success', step });
     }
     await expect(page.locator('#startTestRunnerBtnLbl')).toHaveText('Tests Complete', { timeout: 60000 });
-    await expect(page.locator('#failedCount')).toHaveText('1');
-    await expect(page.locator('#failureBinCount')).toHaveText('1 failed');
+    await expect(page.locator('#failedCount')).toHaveText('2');
+    await expect(page.locator('#failureBinCount')).toHaveText('2 failed');
     await expect(page.locator('.sourcedata-tests .card.bg-danger')).toHaveCount(1);
     const payload = (await saved).postDataJSON();
     const total = Number(await page.locator('#total-tests-count').textContent());
-    expect(payload.counts).toEqual({ successful: total - 1, failed: 1 });
-    expect(payload.sourceDataResults).toHaveLength(6);
+    // The extra failure is a recorded result but has no card in the scaffold total.
+    expect(payload.counts).toEqual({ successful: total - 1, failed: 2 });
+    await expect(page.locator('#successfulCount')).toHaveText(String(total - 1));
+    expect(payload.sourceDataResults).toHaveLength(7);
     expect(payload.sourceDataResults).toContainEqual(expect.objectContaining({ status: 'error', message: 'missing file' }));
+    expect(payload.sourceDataResults).toContainEqual(expect.objectContaining({ selector: null, status: 'error', message: 'unrendered step' }));
+    expect(payload.resumptions).toEqual([{ stoppedAt: expect.any(String), resumedAt: expect.any(String), retainedResults: 5 }]);
+
+    // Replay the same payload through the public list and detail routes.
+    const file = await seedStoredRun(request, payload);
+    await page.reload();
+    await expect(start).toBeEnabled({ timeout: 20000 });
+    await expect(page.locator(`#pastRunsSelect option[value="${file}"]`)).toContainText('Resumed');
+    await page.selectOption('#pastRunsSelect', file);
+    await expect(page.locator('#resumedRunNotice')).toContainText('5');
+    await expect(page.locator('.sourcedata-tests .retained-result')).toHaveCount(4);
+    await expect(page.locator('.temporale-roman.step-exists .retained-result')).toHaveCount(1);
+    await expect(page.locator('.temporale-roman.step-parses .retained-result')).toHaveCount(0);
+    await expect(page.locator('#failedCount')).toHaveText('2');
+    await page.selectOption('#pastRunsSelect', '');
+    await expect(page.locator('#resumedRunNotice')).toBeHidden();
 });
 
 for (const action of ['validateCalendar', 'runTest']) {
@@ -156,11 +181,15 @@ for (const action of ['validateCalendar', 'runTest']) {
         const target = (m: Record<string, unknown>) => [m.action, m.test, m.year];
         expect(retry.map(target)).toEqual(checks.map(target));
         await expect(count).toHaveText(String(steps.length));
+        const phase = action === 'runTest' ? '#specificUnitTests' : '#calendarDataTests';
+        await expect(page.locator(`${phase} .retained-result`)).toHaveCount(steps.length);
 
         await start.click();
         const beforeRestart = (await frames()).length;
         await start.click(); // Restart
         expect((await frames())[beforeRestart].action).toBe('executeValidation');
+        await expect(page.locator('#resumedRunNotice')).toBeHidden();
+        await expect(page.locator('#testSuiteAccordion .retained-result')).toHaveCount(0);
         await expect(count).toHaveText('0');
         await start.click();
         await expect(resume).toBeVisible();

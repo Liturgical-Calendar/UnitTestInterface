@@ -721,7 +721,7 @@ export const createRequestRegistry = () => {
         },
 
         /**
-         * Record that a step's result arrived and its card was painted.
+         * Record that a step's result arrived, whether or not the page has a card for it.
          *
          * Tracked because "this request never finished" and "this request never answered" are
          * different failures with different arithmetic. See {@link missingSteps}.
@@ -734,7 +734,7 @@ export const createRequestRegistry = () => {
             entries.get( requestId )?.received.add( step );
         },
 
-        /** Whether the result of this step has already been painted and counted. */
+        /** Whether the result of this step has already been counted. */
         hasReceived( requestId, step ) {
             return entries.get( requestId )?.received.has( step ) ?? false;
         },
