@@ -140,16 +140,20 @@ include_once('layout/head.php');
                         <option value=""><?php echo _("— Live —"); ?></option>
                     </select>
                 </div>
-                <div class="col-12 col-md-4 col-lg-2">
+                <div class="col-12 col-md-4 col-lg-2 d-flex flex-wrap gap-1">
                     <!-- `data-no-permission-title` is applied as the `title` by tryEnableBtn()
                          when the visitor lacks one of JwtAuth::RUN_TESTS_ROLES, so a disabled
                          button reads as a policy rather than as a bug. -->
                     <button id="startTestRunnerBtn" type="button"
-                            class="btn btn-primary w-100" disabled
+                            class="btn btn-primary flex-fill" disabled
+                            data-restart-label="<?php echo htmlspecialchars(_("Restart"), ENT_QUOTES); ?>"
                             data-no-permission-title="<?php echo htmlspecialchars(_("You do not have permission to run tests."), ENT_QUOTES); ?>"
                     ><i class="fa fa-rotate fa-fw d-inline-block"></i> <span id="startTestRunnerBtnLbl"><?php
                         echo _("Run Tests");
                     ?></span></button>
+                    <button id="resumeTestRunnerBtn" type="button" class="btn btn-primary flex-fill" hidden disabled>
+                        <i class="fa fa-play fa-fw" aria-hidden="true"></i> <?php echo _("Resume"); ?>
+                    </button>
                 </div>
                 <div class="col-12 col-lg-6">
                     <div class="test-status-row">
@@ -166,6 +170,11 @@ include_once('layout/head.php');
                         </div>
                     </div>
                 </div>
+            </div>
+            <div id="resumedRunNotice" class="alert alert-info py-2" role="status" hidden>
+                <strong><?php echo _("Resumed run"); ?></strong> ·
+                <span class="retained-result me-1" role="img" aria-label="<?php echo htmlspecialchars(_("Recorded before the last pause"), ENT_QUOTES); ?>">↺</span>
+                <?php echo sprintf(_("Results kept from before the last pause: %s"), '<span id="retainedResultCount"></span>'); ?>
             </div>
             <?php include_once('layout/runSummary.php'); ?>
             <?php include_once('layout/allChecksToggle.php'); ?>

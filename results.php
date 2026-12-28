@@ -200,7 +200,7 @@ function listRuns(): array
         if (!is_array($data)) {
             continue;
         }
-        $out[] = [
+        $summary = [
             'file'         => basename($path),
             'timestamp'    => $data['timestamp'] ?? null,
             'runType'      => $data['runType'] ?? null,
@@ -214,6 +214,10 @@ function listRuns(): array
             'counts'       => $data['counts'] ?? null,
             'duration'     => $data['duration'] ?? null,
         ];
+        if ('calendars' === $summary['runType'] && is_array($data['resumptions'] ?? null) && [] !== $data['resumptions']) {
+            $summary['resumed'] = true;
+        }
+        $out[] = $summary;
     }
     usort($out, fn($a, $b) => strcmp((string) $b['timestamp'], (string) $a['timestamp']));
     return $out;

@@ -69,6 +69,7 @@ import { paintCard, applyResultToDom } from './testResults.js';
  *   selectorFor: function(string, string): ?string,
  *   giveUpOnOutstandingRequests: function(): void,
  *   sendMessage: function(object): void,
+ *   resumePhase: function(): void,
  *   endRun: function(): void
  * }}
  */
@@ -89,7 +90,8 @@ export const createPhaseRunner = ( options ) => {
     const registry = createRequestRegistry();
     /** requestId -> { [step]: selector }, so a stored run can record our own address, not the server's. */
     const selectors = new Map();
-    let phaseOutstanding = new Set();
+    // requestId -> original message, without the connection's protocol or the cancelled run token.
+    let phaseOutstanding = new Map();
     // Requests this run gave up on. Forgetting them in the registry stops a late frame painting a
     // card; remembering them here is what stops the page counting and recording it (#106).
     const abandonedRequests = new Set();
@@ -132,9 +134,10 @@ export const createPhaseRunner = ( options ) => {
      * every message now carries, so declaring a version it never advertised would get the whole run
      * refused message by message.
      *
-     * @param {Object} data - The message payload to send.
+     * @param {Object} message - The message payload to send.
      */
-    const sendMessage = ( data ) => {
+    const sendFrame = ( message ) => {
+        const data = { ...message };
         if ( runToken() !== null ) {
             data.runToken = runToken();
         }
@@ -142,7 +145,28 @@ export const createPhaseRunner = ( options ) => {
         if ( null !== protocol ) {
             data.protocol = protocol;
         }
-        socket().send( JSON.stringify( data ) );
+        // `send()` throws while the socket is still reconnecting. Escaping from here would end the
+        // caller's loop with the rest of the phase never recorded, so Resume could not retry it.
+        // The request stays outstanding instead: Resume re-sends it, or the watchdog gives up on it.
+        try {
+            socket().send( JSON.stringify( data ) );
+        } catch ( sendError ) {
+            console.error( `Could not send request ${data.requestId}.`, sendError );
+        }
+    };
+
+    const sendMessage = ( message ) => {
+        phaseOutstanding.set( message.requestId, message );
+        sendFrame( message );
+    };
+
+    /**
+     * The server cancels an entire run. Re-issue just the requests still awaiting a terminal
+     * frame, with the new run token but the same request ids so their card bindings survive.
+     */
+    const resumePhase = () => {
+        phaseOutstanding.forEach( sendFrame );
+        armWatchdog();
     };
 
     /**
@@ -183,7 +207,7 @@ export const createPhaseRunner = ( options ) => {
      * @returns {void}
      */
     const beginPhase = ( checks, { containerSelector, cardSelectorFor = defaultCardSelectorFor } ) => {
-        const outstanding = new Set();
+        const outstanding = new Map();
         checks.forEach( check => {
             const requestId = newRequestId();
             check.requestId = requestId;
@@ -216,7 +240,7 @@ export const createPhaseRunner = ( options ) => {
             } );
             registry.register( requestId, cards );
             selectors.set( requestId, cardSelectors );
-            outstanding.add( requestId );
+            outstanding.set( requestId, null );
         } );
         phaseOutstanding = outstanding;
     };
@@ -281,13 +305,15 @@ export const createPhaseRunner = ( options ) => {
             applyResultToDom( responseData );
             return;
         }
+        // The page counts and records this result even if its step has no card. A retry
+        // must skip it just like any result that was painted.
+        registry.markReceived( requestId, step );
         const card = registry.cardFor( requestId, step );
         if ( null === card ) {
             console.warn( `No card is registered for request ${requestId} step "${step}" — the run totals will drift from the rendered cards.`, responseData );
             return;
         }
         paintCard( card, responseData.type === 'success', responseData.text ?? '' );
-        registry.markReceived( requestId, step );
     };
 
     /**
@@ -393,7 +419,7 @@ export const createPhaseRunner = ( options ) => {
     };
 
     /**
-     * Whether a frame answers a request this run has already given up on.
+     * Whether a frame repeats a result or answers a request this run has already given up on.
      *
      * The give-up booked every step of such a request it was still waiting for — as a red card with
      * "No reply from the server" where the page paints one, as a count where it does not — and
@@ -407,6 +433,11 @@ export const createPhaseRunner = ( options ) => {
      */
     const isLateFrame = ( responseData ) => {
         const { requestId } = responseData;
+        // A partially answered request is retried as a whole on Resume. Ignore its repeated
+        // steps before either page can paint, count or persist them a second time.
+        if ( registry.hasReceived( requestId, responseData.step ) ) {
+            return true;
+        }
         if ( 'string' !== typeof requestId || false === abandonedRequests.has( requestId ) ) {
             return false;
         }
@@ -436,10 +467,12 @@ export const createPhaseRunner = ( options ) => {
      * @returns {void}
      */
     const giveUpOnOutstandingRequests = () => {
-        const abandoned = [ ...phaseOutstanding ];
-        if ( 0 === abandoned.length ) {
+        // A stopped run may still own its requests for Resume. Leave them untouched even if
+        // a watchdog callback reaches us after Stop.
+        if ( !canAdvance() || 0 === phaseOutstanding.size ) {
             return;
         }
+        const abandoned = [ ...phaseOutstanding.keys() ];
 
         const { unpaintedSteps, incomplete, silent } = summariseAbandoned( registry, abandoned );
 
@@ -507,10 +540,8 @@ export const createPhaseRunner = ( options ) => {
      * and every rite change, which would otherwise leave the registry and `selectors` map holding a
      * few hundred **detached** card nodes for the life of the page.
      *
-     * Call at both ends of a run's lifecycle: when a new run is about to start (so it does not
-     * inherit the previous run's bindings) and when a run is stopped (so a `giveUpOnOutstandingRequests()`
-     * call reaching the watchdog's callback after a Stop — or any other post-stop caller — finds
-     * nothing outstanding to give up on, exactly as it did before this state moved into the runner).
+     * Call before a fresh run or when discarding a stopped run. A resumable stop clears just
+     * the watchdog, keeping the bindings and outstanding messages for `resumePhase()`.
      *
      * @returns {void}
      */
@@ -518,12 +549,12 @@ export const createPhaseRunner = ( options ) => {
         registry.reset();
         selectors.clear();
         abandonedRequests.clear();
-        phaseOutstanding = new Set();
+        phaseOutstanding.clear();
     };
 
     return {
         beginPhase, outstandingCount: () => phaseOutstanding.size, advanceIfPhaseIsEmpty,
         armWatchdog, restartWatchdog, clearWatchdog, noteTerminalFrame, handleProtocolError, isLateFrame,
-        paintResult, selectorFor, giveUpOnOutstandingRequests, sendMessage, endRun
+        paintResult, selectorFor, giveUpOnOutstandingRequests, sendMessage, resumePhase, endRun
     };
 };
