@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 07:26+0000\n"
+"POT-Creation-Date: 2026-12-28 22:12+0000\n"
 "PO-Revision-Date: 2026-12-18 12:50+0000\n"
 "Last-Translator: \"John R. D'Orazio\" <priest@johnromanodorazio.com>\n"
 "Language-Team: French <https://translate.johnromanodorazio.com/projects/"
@@ -192,45 +192,66 @@ msgstr "Exécutions précédentes"
 msgid "— Live —"
 msgstr "— En direct —"
 
-#: index.php:149 resources.php:146
+#: index.php:149
+msgid "Restart"
+msgstr ""
+
+#: index.php:150 resources.php:146
 msgid "You do not have permission to run tests."
 msgstr "Tu n'as pas la permission d'effectuer des tests."
 
-#: index.php:151 resources.php:148
+#: index.php:152 resources.php:148
 msgid "Run Tests"
 msgstr "Exécuter les tests"
 
-#: index.php:157 index.php:184 index.php:225 index.php:255 resources.php:154
+#: index.php:155
+msgid "Resume"
+msgstr ""
+
+#: index.php:161 index.php:193 index.php:234 index.php:264 resources.php:154
 #: resources.php:183 resources.php:211
 msgid "Successful:"
 msgstr "Réussis :"
 
-#: index.php:160 index.php:187 index.php:228 index.php:258 resources.php:157
+#: index.php:164 index.php:196 index.php:237 index.php:267 resources.php:157
 #: resources.php:186 resources.php:214
 msgid "Failed:"
 msgstr "Échecs :"
 
-#: index.php:164 index.php:191 index.php:232 index.php:262 resources.php:161
+#: index.php:168 index.php:200 index.php:241 index.php:271 resources.php:161
 #: resources.php:190 resources.php:218
 #, php-format
 msgid "Time (%s):"
 msgstr "Temps (%s) :"
 
-#: index.php:174 index.php:180
+#: index.php:175
+msgid "Resumed run"
+msgstr ""
+
+#: index.php:176
+msgid "Recorded before the last pause"
+msgstr ""
+
+#: index.php:177
+#, php-format
+msgid "Results kept from before the last pause: %s"
+msgstr ""
+
+#: index.php:183 index.php:189
 msgid "VALIDATE SOURCE DATA"
 msgstr "VALIDER LES DONNÉES SOURCE"
 
 #. translators: %1$s: first year of the range; %2$s: last year of the range. Both are filled in by JavaScript and depend on the selected liturgical rite.
-#: index.php:205 index.php:216
+#: index.php:214 index.php:225
 #, php-format
 msgid "VALIDATE CALENDAR DATA FOR YEARS FROM %1$s UNTIL %2$s"
 msgstr "VALIDER LES DONNÉES DU CALENDRIER POUR LES ANNÉES DE %1$s À %2$s"
 
-#: index.php:243 index.php:250
+#: index.php:252 index.php:259
 msgid "EXECUTE ACCURACY TESTS FOR SPECIFIC EVENTS"
 msgstr "EXÉCUTER DES TESTS D'EXACTITUDE POUR DES ÉVÉNEMENTS SPÉCIFIQUES"
 
-#: index.php:285 resources.php:240
+#: index.php:294 resources.php:240
 msgid "Loading…"
 msgstr "Chargement…"
 
